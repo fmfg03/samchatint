@@ -22038,7 +22038,7 @@
       "source": "src/devnous/gastos/routes/direction_dossier_routes.py",
       "line": 905,
       "handler": "direction_entry",
-      "source_sha256": "64ca56946d3d249773ff9c2f22a59282817e4b48ef73512cce776ba5632a5203",
+      "source_sha256": "938f481df691ac33054db931b15641228312c5db2a69dc3107e3e2c4b9dde6a5",
       "method": "GET",
       "paths": [
         "/direccion"
@@ -22088,7 +22088,7 @@
       "source": "src/devnous/gastos/routes/direction_dossier_routes.py",
       "line": 914,
       "handler": "dossier",
-      "source_sha256": "64ca56946d3d249773ff9c2f22a59282817e4b48ef73512cce776ba5632a5203",
+      "source_sha256": "938f481df691ac33054db931b15641228312c5db2a69dc3107e3e2c4b9dde6a5",
       "method": "GET",
       "paths": [
         "/direccion/expediente-vivo"
@@ -22107,6 +22107,7 @@
       ],
       "guard_definitions": [
         "src/devnous/gastos/routes/direction_dossier_routes.py:467:_scope_choices",
+        "src/devnous/gastos/routes/direction_dossier_routes.py:485:_scope_matches",
         "src/devnous/gastos/routes/direction_dossier_routes.py:807:scoped_tournament",
         "src/devnous/gastos/routes/direction_dossier_routes.py:820:authorized_sources",
         "src/devnous/gastos/routes/direction_dossier_routes.py:827:scoped_editions"
@@ -22118,6 +22119,7 @@
       "mount_evidence": "live_entrypoint_static",
       "profile_evidence": [
         "_scope_choices(sources, records)",
+        "_scope_matches(row, tournament_filters)",
         "authorized_sources(session, employee)",
         "capture_permissions(session, employee)",
         "scoped_editions(session, tournament, domains)",
@@ -22143,11 +22145,11 @@
       "status": "DISABLED; CANONICAL_SCOPE_UNPROVEN; route presence is not adapter or UI parity proof"
     },
     {
-      "id": "ea1f1e324a3b",
+      "id": "4360531843ec",
       "source": "src/devnous/gastos/routes/direction_dossier_routes.py",
-      "line": 1085,
+      "line": 1116,
       "handler": "capture",
-      "source_sha256": "64ca56946d3d249773ff9c2f22a59282817e4b48ef73512cce776ba5632a5203",
+      "source_sha256": "938f481df691ac33054db931b15641228312c5db2a69dc3107e3e2c4b9dde6a5",
       "method": "POST",
       "paths": [
         "/direccion/expediente-vivo/captura"
@@ -22191,7 +22193,7 @@
         "validated['fields'].get"
       ],
       "canonical_owner": "ROUTE OWNER ONLY; service authority unproven: src/devnous/gastos/routes/direction_dossier_routes.py:capture",
-      "proposed_tool": "direction_capture_post_ea1f1e",
+      "proposed_tool": "direction_capture_post_436053",
       "scope_proposal": "direction:write; never grants business authority",
       "object_parameters": [
         "employee"
@@ -22212,11 +22214,11 @@
       "status": "DISABLED; CANONICAL_SCOPE_UNPROVEN; route presence is not adapter or UI parity proof"
     },
     {
-      "id": "b774e72c755a",
+      "id": "b1ff51f2a9d9",
       "source": "src/devnous/gastos/routes/direction_dossier_routes.py",
-      "line": 1286,
+      "line": 1317,
       "handler": "photo",
-      "source_sha256": "64ca56946d3d249773ff9c2f22a59282817e4b48ef73512cce776ba5632a5203",
+      "source_sha256": "938f481df691ac33054db931b15641228312c5db2a69dc3107e3e2c4b9dde6a5",
       "method": "GET",
       "paths": [
         "/direccion/expediente-vivo/fotografias/{record_id}"
@@ -22246,7 +22248,7 @@
       ],
       "service_candidates": [],
       "canonical_owner": "ROUTE OWNER ONLY; service authority unproven: src/devnous/gastos/routes/direction_dossier_routes.py:photo",
-      "proposed_tool": "direction_photo_get_b774e7",
+      "proposed_tool": "direction_photo_get_b1ff51",
       "scope_proposal": "direction:read; never grants business authority",
       "object_parameters": [
         "record_id",
