@@ -168,7 +168,16 @@
     <p class="ctt-reports-message" role="status">{{ status_message|default('El padrón de esta edición no está disponible.', true) }}</p>
     {% else %}
     <dl class="ctt-reports-summary">
+        {% if report.summary.equipos_capturados is defined %}
+        <div><dt>Equipos capturados</dt><dd>{{ "{:,}".format(report.summary.equipos_capturados) }}</dd></div>
+        <div><dt>Equipos en el padrón activo</dt><dd>{{ "{:,}".format(report.summary.equipos) }}</dd></div>
+        <div><dt>Equipos con elegibilidad pendiente</dt><dd>{{ "{:,}".format(report.summary.equipos_pendientes_elegibilidad) }}</dd></div>
+        <div><dt>Jugadores capturados</dt><dd>{{ "{:,}".format(report.summary.jugadores_capturados) }}</dd></div>
+        <div><dt>Técnicos capturados</dt><dd>{{ "{:,}".format(report.summary.tecnicos_capturados) }}</dd></div>
+        <div><dt>Técnicos activos</dt><dd>{{ "{:,}".format(report.summary.tecnicos_activos) }}</dd></div>
+        {% else %}
         <div><dt>Equipos registrados</dt><dd>{{ "{:,}".format(report.summary.equipos) }}</dd></div>
+        {% endif %}
         <div><dt>Jugadores activos</dt><dd>{{ "{:,}".format(report.summary.jugadores) }}</dd></div>
     </dl>
     <p class="ctt-reports-meta">FMF / Liga MX y RENAPO · Pendiente de validación externa</p>

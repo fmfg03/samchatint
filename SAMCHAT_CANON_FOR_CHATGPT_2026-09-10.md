@@ -524,3 +524,19 @@ El primer bloque contiene como máximo cinco equipos y los siguientes, cincuenta
 Aprobación humana expresa recibida el 2026-11-12: «arobada» sobre el ajuste y estos textos literales. Motivo: resolver preparación visual anterior a la admisión de documentos. Evidencia: `docs/roadmap/ctt-source-preparation-20261112.md`; recibo de aprobación ligado al SHA-256 `57b81061ac6b6419e354da19d2b77dde845c3881a953f16c18e7f732fe83dfd7`. Diseño aprobado; implementación, admisión operativa, despliegue y captura conservan sus recibos separados.
 
 El diseño de captura por lotes contempla una preparación visual privada del inventario original antes de agrupar expedientes. Esa etapa puede proponer límites y continuidad de cédulas; no crea equipos, personas, elegibilidad, facultades o consentimientos. Las páginas no resueltas permanecen visibles como excepciones. Los manifiestos y políticas resultantes requieren admisión independiente antes de calificar o capturar; el contraste visual previo no sustituye la muestra humana ni la autorización por bloque.
+
+### 2026-11-24 — Registro de Copa Telmex 2026 con elegibilidad pendiente
+
+Diseño técnico aprobado por la persona responsable el 24 de noviembre de 2026.
+Una corrida limitada a la edición 2026 puede guardar el padrón cotejado de
+equipos, jugadores y cuerpo técnico en el registro oficial con elegibilidad
+pendiente. El operador autoriza con su passkey el conjunto exacto de la corrida
+en una sola acción. Se conservan la procedencia, los datos faltantes y las
+exclusiones por identidad dudosa o duplicada. El reporte vivo distingue las
+capturas de las personas y los equipos habilitados para competir. Las
+aprobaciones y los límites de la modalidad anterior de captura final siguen
+vigentes.
+
+Razón y evidencia de diseño
+[`docs/roadmap/ctt-capture-only-20261124.md`](docs/roadmap/ctt-capture-only-20261124.md).
+La aprobación del diseño no constituye un despliegue ni una carga real.

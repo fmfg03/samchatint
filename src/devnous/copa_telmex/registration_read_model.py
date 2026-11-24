@@ -12,6 +12,8 @@ from sqlalchemy import text
 
 SOURCE = "postgres_registration"
 ACTIVE_STATES = frozenset({"ACTIVE", "LEGACY_ACTIVE"})
+CAPTURE_ONLY_ROSTER = "copa-telmex-2026"
+PENDING_ELIGIBILITY = "PENDING_ELIGIBILITY"
 FILTER_COLUMNS = {
     "state": "state",
     "municipality": "municipality",
@@ -32,6 +34,22 @@ async def _rows(session: Any, sql: str, params: dict | None = None) -> list[dict
             return [dict(row) for row in result.mappings().all()]
     result = await session.execute(text(sql), params or {})
     return [dict(row) for row in result.mappings().all()]
+
+
+async def capture_only_read_enabled(session: Any, roster_slug: str | None) -> bool:
+    """Allow the read deployment to precede the owner-run migration."""
+    if (
+        roster_slug != CAPTURE_ONLY_ROSTER
+        or not callable(getattr(session, "get_bind", None))
+        or session.get_bind().dialect.name != "postgresql"
+    ):
+        return False
+    (feature,) = await _rows(
+        session,
+        "SELECT to_regprocedure('public.ctt_capture_only_pending(uuid)') "
+        "IS NOT NULL AS installed",
+    )
+    return bool(feature["installed"])
 
 
 def _unavailable(status: str, **scope: Any) -> dict:
@@ -277,10 +295,16 @@ async def _build_scoped_snapshot(
                 clauses.append(f"t.created_at {operator} :{name}")
                 params[name] = parsed
         where = " AND ".join(clauses)
+        capture_only = await capture_only_read_enabled(session, scope["roster_slug"])
+        team_status = (
+            ", public.ctt_capture_only_pending(t.id) AS eligibility_pending"
+            if capture_only
+            else ""
+        )
         teams = await _rows(
             session,
             "SELECT CAST(t.id AS VARCHAR) AS id, t.name, t.state, t.municipality, "
-            "t.category, t.gender, t.created_at FROM copa_telmex_teams t "
+            f"t.category, t.gender, t.created_at{team_status} FROM copa_telmex_teams t "
             f"WHERE {where} ORDER BY t.id",
             params,
         )
@@ -311,10 +335,16 @@ async def _build_scoped_snapshot(
         counts_by_team: dict = defaultdict(
             lambda: {"active_players": 0, "provisional_players": 0}
         )
+        pending_team_ids = {
+            team["id"] for team in teams if team.get("eligibility_pending")
+        }
+        team_ids = {team["id"] for team in teams}
+        active_team_ids = team_ids - pending_team_ids
         for player in players:
             key = (
                 "active_players"
                 if player["governance_state"] in ACTIVE_STATES
+                and player["team_id"] not in pending_team_ids
                 else "provisional_players"
             )
             counts_by_team[player["team_id"]][key] += 1
@@ -341,10 +371,66 @@ async def _build_scoped_snapshot(
             groups[f"by_{field}"] = [
                 {field: value, **aggregate} for value, aggregate in bucket.items()
             ]
-        reports = _reports(scope, teams, players, as_of_date)
+        reports = _reports(
+            scope,
+            [team for team in teams if team["id"] in active_team_ids],
+            [player for player in players if player["team_id"] in active_team_ids],
+            as_of_date,
+        )
         status = "AVAILABLE" if teams or reviews else "EMPTY"
+        capture_counts = {}
+        if capture_only:
+            staff = await _rows(
+                session,
+                "SELECT CAST(s.team_id AS VARCHAR) AS team_id, s.governance_state, "
+                "COUNT(*) AS count FROM copa_telmex_team_staff s "
+                f"JOIN copa_telmex_teams t ON t.id = s.team_id WHERE {where} "
+                "AND ((s.governance_state = 'ACTIVE' AND s.finality_receipt_id IS NOT NULL) "
+                "OR s.governance_state = 'PENDING_ELIGIBILITY') "
+                "GROUP BY s.team_id, s.governance_state",
+                params,
+            )
+            staff_by_team: dict = defaultdict(
+                lambda: {"captured_staff": 0, "active_staff": 0}
+            )
+            for entry in staff:
+                team_id = entry["team_id"]
+                if team_id not in team_ids:
+                    continue
+                staff_by_team[team_id]["captured_staff"] += int(entry["count"])
+                if (
+                    entry["governance_state"] == "ACTIVE"
+                    and team_id not in pending_team_ids
+                ):
+                    staff_by_team[team_id]["active_staff"] += int(entry["count"])
+            captured_by_team: dict = defaultdict(int)
+            for player in players:
+                if player["team_id"] in team_ids and (
+                    player["governance_state"] in ACTIVE_STATES
+                    or player["governance_state"] == PENDING_ELIGIBILITY
+                ):
+                    captured_by_team[player["team_id"]] += 1
+            for team in teams:
+                team.update(staff_by_team[team["id"]])
+                team["captured_players"] = captured_by_team[team["id"]]
+            capture_counts = {
+                "capture_counts": {
+                    "captured_teams": len(teams),
+                    "active_teams": len(teams) - len(pending_team_ids),
+                    "pending_eligibility_teams": len(pending_team_ids),
+                    "captured_players": sum(captured_by_team.values()),
+                    "active_players": counts["active_players"],
+                    "captured_staff": sum(
+                        counts["captured_staff"] for counts in staff_by_team.values()
+                    ),
+                    "active_staff": sum(
+                        counts["active_staff"] for counts in staff_by_team.values()
+                    ),
+                }
+            }
         return {
             **scope,
+            **capture_counts,
             "status": status,
             "source_status": status,
             "available": True,

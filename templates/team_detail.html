@@ -14,6 +14,10 @@
 
 <h2 style="margin-bottom: 30px;">⚽ {{ team.name }}</h2>
 
+{% if eligibility_pending %}
+<p role="status">La elegibilidad del equipo y de las personas capturadas está pendiente.</p>
+{% endif %}
+
 {% if team.roster_image_path %}
 <div style="background: #fff; padding: 20px; border-radius: 8px; margin-bottom: 30px; box-shadow: 0 2px 4px rgba(0,0,0,0.1);">
     <h3 style="margin-top: 0; margin-bottom: 15px; color: #667eea;">📸 Imagen del Roster OCR</h3>
@@ -74,7 +78,7 @@
 </div>
 
 {% if staff %}
-<h3>Cuerpo técnico</h3>
+<h3>Cuerpo técnico{% if eligibility_pending %} capturado{% endif %}</h3>
 <table>
     <thead><tr><th>Foto</th><th>Cargo</th><th>Nombre</th><th>Fecha de nacimiento</th><th>CURP</th></tr></thead>
     <tbody>
@@ -93,7 +97,7 @@
 </table>
 {% endif %}
 
-<h3 style="margin-bottom: 20px;">👥 Jugadores ({{ players|length }})</h3>
+<h3 style="margin-bottom: 20px;">👥 Jugadores{% if eligibility_pending %} capturados{% endif %} ({{ players|length }})</h3>
 
 {% if external_checks %}
 <ul aria-label="Validaciones oficiales">
@@ -131,7 +135,9 @@
             <td>{{ player.email }}</td>
             <td>{{ player.ocr_confidence }}</td>
             <td>
-                {% if player.verified_by_human %}
+                {% if eligibility_pending %}
+                    <span class="badge badge-warning">Elegibilidad pendiente</span>
+                {% elif player.verified_by_human %}
                     <span class="badge badge-success">Verificado en cédula</span>
                 {% elif player.needs_review %}
                     <span class="badge badge-warning">⚠️ Necesita Revisión</span>

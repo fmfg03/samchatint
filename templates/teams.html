@@ -22,13 +22,20 @@
     <tbody>
         {% for team in teams %}
         <tr>
-            <td><strong>{{ team.name }}</strong></td>
+            <td>
+                <strong>{{ team.name }}</strong>
+                {% if team.eligibility_pending %}<span class="badge badge-warning">Elegibilidad pendiente</span>{% endif %}
+            </td>
             <td>{{ team.category }}</td>
             <td>{{ team.gender }}</td>
             <td>{{ team.state }}</td>
             <td>{{ team.municipality }}</td>
             <td>
+                {% if team.eligibility_pending %}
+                <span class="badge badge-warning">{{ team.player_count }} capturados</span>
+                {% else %}
                 <span class="badge badge-success">{{ team.player_count }} jugador(es)</span>
+                {% endif %}
             </td>
             <td>{{ team.created_at }}</td>
             <td>

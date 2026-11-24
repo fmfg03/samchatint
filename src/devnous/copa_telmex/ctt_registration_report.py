@@ -21,7 +21,12 @@ from .ctt_municipality_catalog import (
     load_ctt_municipality_catalog,
     resolve_ctt_geography,
 )
-from .registration_read_model import SOURCE, _rows, probe_registration_scope
+from .registration_read_model import (
+    SOURCE,
+    _rows,
+    capture_only_read_enabled,
+    probe_registration_scope,
+)
 
 __all__ = [
     "build_ctt_registration_report",
@@ -206,6 +211,7 @@ def _assemble_reports(
     state_code: str,
     municipality_code: str,
     category: str,
+    capture_only: bool = False,
 ) -> tuple[dict[str, int], dict[str, list[dict[str, Any]]]]:
     teams_by_id: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for row in rows:
@@ -222,6 +228,16 @@ def _assemble_reports(
     states: set[str] = set()
     municipalities: set[str] = set()
     total_teams = total_players = 0
+    capture_counts = dict.fromkeys(
+        (
+            "equipos_capturados",
+            "equipos_pendientes_elegibilidad",
+            "jugadores_capturados",
+            "tecnicos_capturados",
+            "tecnicos_activos",
+        ),
+        0,
+    )
     for team_rows in teams_by_id.values():
         team = team_rows[0]
         geo = resolve_ctt_geography(team["state"], team["municipality"])
@@ -233,6 +249,14 @@ def _assemble_reports(
         ):
             continue
 
+        if capture_only:
+            capture_counts["equipos_capturados"] += 1
+            capture_counts["jugadores_capturados"] += int(team["captured_players"])
+            capture_counts["tecnicos_capturados"] += int(team["captured_staff"])
+            if team["eligibility_pending"]:
+                capture_counts["equipos_pendientes_elegibilidad"] += 1
+                continue
+            capture_counts["tecnicos_activos"] += int(team["active_staff"])
         counts = _age_counts(team_rows, branch, age_cutoff)
         total_teams += 1
         total_players += counts["jugadores"]
@@ -290,6 +314,7 @@ def _assemble_reports(
         "jugadores": total_players,
         "estados": len(states),
         "municipios_participantes": len(municipalities),
+        **(capture_counts if capture_only else {}),
     }, reports
 
 
@@ -353,13 +378,31 @@ async def build_ctt_registration_report(
         return {**report, "status": scope["status"]}
 
     try:
+        capture_only = await capture_only_read_enabled(session, scope["roster_slug"])
+        capture_columns = ""
+        if capture_only:
+            capture_columns = """
+                , public.ctt_capture_only_pending(t.id) AS eligibility_pending
+                , (SELECT COUNT(*) FROM copa_telmex_players cp
+                   WHERE cp.team_id = t.id
+                   AND cp.governance_state IN
+                       ('ACTIVE', 'LEGACY_ACTIVE', 'PENDING_ELIGIBILITY'))
+                   AS captured_players
+                , (SELECT COUNT(*) FROM copa_telmex_team_staff cs
+                   WHERE cs.team_id = t.id AND
+                       ((cs.governance_state = 'ACTIVE' AND cs.finality_receipt_id IS NOT NULL)
+                       OR cs.governance_state = 'PENDING_ELIGIBILITY')) AS captured_staff
+                , (SELECT COUNT(*) FROM copa_telmex_team_staff cs
+                   WHERE cs.team_id = t.id AND cs.governance_state = 'ACTIVE'
+                     AND cs.finality_receipt_id IS NOT NULL) AS active_staff
+            """
         # A LEFT JOIN retains the edition row even with no committed teams.
         # The teams and their active roster counts come from one SQL snapshot.
         rows = await _rows(
             session,
-            """SELECT CAST(t.id AS VARCHAR) AS team_id, t.state, t.municipality,
+            f"""SELECT CAST(t.id AS VARCHAR) AS team_id, t.state, t.municipality,
                       t.category, t.gender, p.birth_date,
-                      COUNT(p.id) AS player_count
+                      COUNT(p.id) AS player_count {capture_columns}
                FROM copa_telmex_tournament_editions e
                JOIN tournaments project ON project.id = e.tournament_id
                LEFT JOIN copa_telmex_teams t ON t.tournament_slug = e.roster_slug
@@ -387,11 +430,16 @@ async def build_ctt_registration_report(
         state_code=state_code,
         municipality_code=municipality_code,
         category=category,
+        capture_only=capture_only,
     )
     return {
         **report,
         "available": True,
-        "status": "AVAILABLE" if summary["equipos"] else "EMPTY",
+        "status": (
+            "AVAILABLE"
+            if summary.get("equipos_capturados", summary["equipos"])
+            else "EMPTY"
+        ),
         "tournament_id": tournament_id,
         "tournament_name": scope["tournament_name"],
         "captured_at": datetime.now(timezone.utc).isoformat(),

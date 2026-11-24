@@ -323,3 +323,67 @@ async def test_scoped_dossier_keeps_official_validation_pending(
     dossier = await dashboard.view_team(object(), str(team.id))
     assert dossier["scoped_ctt"] is True
     assert dossier["external_checks"] == expected
+
+
+@pytest.mark.asyncio
+async def test_capture_only_dossier_requires_roster_access_and_shows_pending_rows(
+    roster, monkeypatch
+):
+    team = roster.assigned
+    team.created_at = datetime(2026, 1, 1)
+    pending_player = SimpleNamespace(
+        id=uuid4(), full_name="Persona ficticia", first_name="Persona",
+        last_name="Ficticia", birth_date=None, curp=None, email=None,
+        photo_path=None, ocr_confidence=None, needs_review=True,
+        verified_by_human=False, postcommit_revision=1, created_at=team.created_at,
+    )
+    staff = SimpleNamespace(
+        role="director_tecnico", first_name="Técnico", last_name="Ficticio",
+        birth_date=None, curp=None, photo_path=None,
+    )
+
+    class Session:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            return None
+
+        async def execute(self, statement):
+            assert "PENDING_ELIGIBILITY" in statement.compile().params.values()
+            return [staff]
+
+        async def scalars(self, statement):
+            assert "PENDING_ELIGIBILITY" in statement.compile().params.values()
+            return [pending_player]
+
+    db = SimpleNamespace(
+        get_team_by_id=AsyncMock(return_value=team),
+        get_players_by_team=AsyncMock(),
+    )
+    access = AsyncMock(side_effect=[False, True])
+    monkeypatch.setattr(dashboard, "async_session_maker", Session)
+    monkeypatch.setattr(dashboard, "CopaTelmexDB", lambda _session: db)
+    monkeypatch.setattr(dashboard, "_read_ctt_roster_team", access)
+    monkeypatch.setattr(
+        dashboard, "_pending_ctt_roster_teams", AsyncMock(return_value={team.id})
+    )
+    monkeypatch.setattr(
+        dashboard, "_ensure_legacy_copa_dashboard_access", lambda *_a, **_kw: None
+    )
+    monkeypatch.setattr(
+        dashboard.templates,
+        "TemplateResponse",
+        lambda _template, context, **_kwargs: context,
+    )
+
+    with pytest.raises(HTTPException) as denied:
+        await dashboard.view_team(object(), str(team.id))
+    assert denied.value.status_code == 403
+
+    dossier = await dashboard.view_team(object(), str(team.id))
+    assert dossier["eligibility_pending"] is True
+    assert dossier["can_edit"] is False
+    assert [row["full_name"] for row in dossier["players"]] == ["Persona ficticia"]
+    assert [row["name"] for row in dossier["staff"]] == ["Técnico Ficticio"]
+    db.get_players_by_team.assert_not_awaited()

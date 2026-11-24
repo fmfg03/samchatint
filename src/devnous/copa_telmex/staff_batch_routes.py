@@ -328,6 +328,48 @@ def register_staff_batch_routes(app, *, templates=None, **dependencies):
     """Mount public adapters only. No configured client means closed operations."""
     controller = StaffBatchRoutes(templates=templates, **dependencies)
     prefix = "/api/registration-review-batches"
+    operational = prefix + "/operational/{run_id}"
+
+    async def operational_value(request, run_id, operation, *args):
+        client, account, run = await controller._context(request, run_id)
+        result = _safe_result(
+            await controller._call(client, operation, account, run, *args)
+        )
+        if result.get("run_id") != str(run):
+            raise _error(503, "BATCH_UNAVAILABLE", "El resultado no corresponde a esta corrida.")
+        return result
+
+    @app.get(operational, include_in_schema=False)
+    async def operational_status(request: Request, run_id: str):
+        result = await operational_value(request, run_id, "capture_only_status")
+        return JSONResponse(result, headers=PRIVATE_HEADERS)
+
+    @app.post(operational + "/challenge", include_in_schema=False)
+    async def operational_challenge(request: Request, run_id: str):
+        controller._mutation(request)
+        data = await controller._body(request, {"confirmed", "plan_sha256"})
+        _sha(data["plan_sha256"])
+        if data["confirmed"] is not True:
+            raise _error(400, "CONFIRMATION_REQUIRED", "Confirma la corrida antes de autorizar.")
+        result = await operational_value(request, run_id, "capture_only_challenge", data)
+        return JSONResponse(result, headers=PRIVATE_HEADERS)
+
+    @app.post(operational + "/assertion", include_in_schema=False)
+    async def operational_assertion(request: Request, run_id: str):
+        controller._mutation(request)
+        data = await controller._body(request, {"challenge_id", "assertion"})
+        _uuid(data["challenge_id"])
+        if type(data["assertion"]) is not dict or len(json.dumps(data["assertion"])) > 65536:
+            raise _error(400, "INVALID_REQUEST", "La respuesta de passkey no es válida.")
+        result = await operational_value(request, run_id, "capture_only_assertion", data)
+        return JSONResponse(result, headers=PRIVATE_HEADERS)
+
+    @app.post(operational + "/revoke", include_in_schema=False)
+    async def operational_revoke(request: Request, run_id: str):
+        controller._mutation(request)
+        await controller._body(request, set())
+        result = await operational_value(request, run_id, "capture_only_revoke")
+        return JSONResponse(result, headers=PRIVATE_HEADERS)
 
     @app.get(prefix + "/catalog", include_in_schema=False)
     async def catalog(request: Request):
@@ -604,6 +646,16 @@ def register_staff_batch_routes(app, *, templates=None, **dependencies):
         return Response(raw, media_type="image/png", headers=PRIVATE_HEADERS)
 
     if templates is not None:
+
+        @app.get("/registration-review-batches/operational/{run_id}", include_in_schema=False)
+        async def operational_page(request: Request, run_id: str):
+            status = await operational_value(request, run_id, "capture_only_status")
+            return templates.TemplateResponse(
+                request=request,
+                name="registration_operational_capture.html",
+                context={"capture": status, "capture_csrf": controller._token(request)},
+                headers=PRIVATE_HEADERS,
+            )
 
         @app.get("/registration-review-batches/new", include_in_schema=False)
         async def new_page(request: Request):

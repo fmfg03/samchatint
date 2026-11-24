@@ -25,6 +25,7 @@ from .staff_batch_contracts import canonical, digest, strict_loads
 
 SCOPE_SCHEMA = "ctt.staff-review.batch-scope.v3"
 CONSENT_SCHEMA = "ctt.batch-consent.v1"
+CAPTURE_ONLY_CONSENT_SCHEMA = "ctt.capture-only-consent.v1"
 MEMBER_SCHEMA = "ctt.batch.member-authorization.v1"
 VERIFICATION_SCHEMA = "ctt.batch.verification.v1"
 CAPTURE_SCHEMA = "ctt.batch.capture-authorization.v1"
@@ -340,6 +341,9 @@ _CAPTURE_FIELDS = frozenset(
 )
 _FIELDS = {
     CONSENT_SCHEMA: _CONSENT_FIELDS,
+    CAPTURE_ONLY_CONSENT_SCHEMA: (
+        _CONSENT_FIELDS - {"qualification_hash"}
+    ) | {"run_id"},
     MEMBER_SCHEMA: _MEMBER_FIELDS,
     VERIFICATION_SCHEMA: _VERIFICATION_FIELDS,
     CAPTURE_SCHEMA: _CAPTURE_FIELDS,
@@ -358,7 +362,8 @@ def _validate_body(body: Mapping[str, Any], schema: str):
         deny()
     _number(body["issued_at"], zero=True)
     _number(body["expires_at"])
-    limit = 3600 if schema in (CONSENT_SCHEMA, VERIFICATION_SCHEMA) else 300
+    parent_consent = schema in (CONSENT_SCHEMA, CAPTURE_ONLY_CONSENT_SCHEMA)
+    limit = 3600 if parent_consent or schema == VERIFICATION_SCHEMA else 300
     if not 0 < body["expires_at"] - body["issued_at"] <= limit:
         deny()
     for name in (
@@ -371,6 +376,7 @@ def _validate_body(body: Mapping[str, Any], schema: str):
         "operation_id",
         "worker_id",
         "nonce",
+        "run_id",
     ):
         if name in body:
             _uuid(body[name])
@@ -408,7 +414,7 @@ def _validate_body(body: Mapping[str, Any], schema: str):
             type(body[name]) is not str or not _MAC.fullmatch(body[name])
         ):
             deny()
-    if schema == CONSENT_SCHEMA:
+    if parent_consent:
         _base64(body["credential_id"], maximum=1024)
         before, after = body["counter_before"], body["counter_after"]
         if any(type(v) is not int or not 0 <= v <= 0xFFFFFFFF for v in (before, after)):

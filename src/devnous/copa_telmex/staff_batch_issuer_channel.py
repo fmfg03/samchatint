@@ -18,12 +18,22 @@ from uuid import UUID, uuid4
 
 from fastapi import HTTPException, Request, Response
 
-from .staff_batch_authorization import CONSENT_SCHEMA, MEMBER_SCHEMA, verify_batch_proof
+from .staff_batch_authorization import (
+    CAPTURE_ONLY_CONSENT_SCHEMA,
+    CONSENT_SCHEMA,
+    MEMBER_SCHEMA,
+    verify_batch_proof,
+)
 from .staff_batch_contracts import canonical, canonical_uuid, strict_loads
 from .staff_capture_transport_store import PostgresTransportNonces
 
 PREFIX = "/v3/staff-review/batch-issuer/"
-OPERATIONS = frozenset({"consent", "child"})
+PROOF_SCHEMA = {
+    "consent": CONSENT_SCHEMA,
+    "child": MEMBER_SCHEMA,
+    "capture_only_consent": CAPTURE_ONLY_CONSENT_SCHEMA,
+}
+OPERATIONS = frozenset(PROOF_SCHEMA)
 LIMIT = 262144
 TIME = "X-CTT-Batch-Issuer-Time"
 NONCE = "X-CTT-Batch-Issuer-Nonce"
@@ -61,11 +71,11 @@ def _json(raw):
 
 
 def _body(operation, value):
-    fields = (
-        {"challenge_id", "assertion"}
-        if operation == "consent"
-        else {"consent_id", "member_id", "worker_id", "lease_epoch"}
-    )
+    fields = {
+        "consent": {"challenge_id", "assertion"},
+        "child": {"consent_id", "member_id", "worker_id", "lease_epoch"},
+        "capture_only_consent": {"run_id", "challenge_id", "assertion"},
+    }.get(operation, set())
     if (
         operation not in OPERATIONS
         or type(value) is not dict
@@ -76,7 +86,7 @@ def _body(operation, value):
         deny()
     for name in fields - {"assertion", "lease_epoch"}:
         canonical_uuid(value[name])
-    if operation == "consent":
+    if "assertion" in fields:
         _binary(value["assertion"])
     elif type(value["lease_epoch"]) is not int or not 1 <= value["lease_epoch"] < 2**63:
         deny()
@@ -122,7 +132,8 @@ def response_mac(key, operation, nonce, request, raw):
 
 
 def mount_batch_issuer_rpc(
-    app, *, issuer, channel_key, consume_nonce, timeout_seconds=60, max_clock_skew=30
+    app, *, issuer, channel_key, consume_nonce, capture_only_issuer=None,
+    timeout_seconds=60, max_clock_skew=30
 ):
     """Mount only inside the independently configured issuer process."""
     from cryptography.hazmat.primitives import serialization
@@ -196,6 +207,14 @@ def mount_batch_issuer_rpc(
                 if operation == "consent":
                     proof = await issuer.issue_consent(
                         UUID(value["challenge_id"]), _binary(value["assertion"])
+                    )
+                elif operation == "capture_only_consent":
+                    if capture_only_issuer is None:
+                        deny()
+                    proof = await capture_only_issuer.issue(
+                        UUID(value["run_id"]),
+                        UUID(value["challenge_id"]),
+                        _binary(value["assertion"]),
                     )
                 else:
                     proof = await issuer.issue_child(
@@ -318,7 +337,7 @@ class BatchIssuerClient:
                 proof = _binary(result["proof"])
                 claims = verify_batch_proof(
                     proof,
-                    schema=CONSENT_SCHEMA if operation == "consent" else MEMBER_SCHEMA,
+                    schema=PROOF_SCHEMA[operation],
                     public_keys=self._public_keys,
                     now=int(time.time()),
                 )
@@ -333,6 +352,16 @@ class BatchIssuerClient:
         return await self._call(
             "consent",
             {
+                "challenge_id": str(challenge_id),
+                "assertion": base64.b64encode(assertion).decode(),
+            },
+        )
+
+    async def issue_capture_only(self, run_id, challenge_id, assertion):
+        return await self._call(
+            "capture_only_consent",
+            {
+                "run_id": str(run_id),
                 "challenge_id": str(challenge_id),
                 "assertion": base64.b64encode(assertion).decode(),
             },

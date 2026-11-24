@@ -41,6 +41,10 @@ OPERATIONS = {
     "member": ("account_id", "run_id", "member_id"),
     "propose_corrections": ("account_id", "run_id", "member_id", "payload"),
     "report_quality_issue": ("account_id", "run_id", "member_id", "payload"),
+    "capture_only_status": ("account_id", "run_id"),
+    "capture_only_challenge": ("account_id", "run_id", "payload"),
+    "capture_only_assertion": ("account_id", "run_id", "payload"),
+    "capture_only_revoke": ("account_id", "run_id"),
 }
 
 SAFE_DOMAIN_CODES = frozenset(
@@ -476,6 +480,26 @@ class BatchOperationsClient:
 
     async def catalog(self, account_id):
         return await self._call("catalog", account_id=account_id)
+
+    async def capture_only_status(self, account_id, run_id):
+        return await self._call(
+            "capture_only_status", account_id=account_id, run_id=run_id
+        )
+
+    async def capture_only_challenge(self, account_id, run_id, payload):
+        return await self._call(
+            "capture_only_challenge", account_id=account_id, run_id=run_id, payload=payload
+        )
+
+    async def capture_only_assertion(self, account_id, run_id, payload):
+        return await self._call(
+            "capture_only_assertion", account_id=account_id, run_id=run_id, payload=payload
+        )
+
+    async def capture_only_revoke(self, account_id, run_id):
+        return await self._call(
+            "capture_only_revoke", account_id=account_id, run_id=run_id
+        )
 
     async def create_run(self, account_id, payload):
         return await self._call("create_run", account_id=account_id, payload=payload)

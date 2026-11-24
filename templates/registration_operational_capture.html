@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block title %}Captura de Copa Telmex 2026{% endblock %}
+{% block content %}
+<main data-operational-capture data-run="{{ capture.run_id }}" data-csrf="{{ capture_csrf }}">
+    <h2>Captura de Copa Telmex 2026</h2>
+    <p>Guarda los registros cotejados con elegibilidad pendiente.</p>
+    <dl>
+        <dt>Cédulas de la corrida</dt><dd>{{ capture.document_count }}</dd>
+        <dt>Huella del conjunto</dt><dd><code>{{ capture.plan_sha256 }}</code></dd>
+    </dl>
+    <p role="status" data-capture-status></p>
+    <p data-capture-results hidden></p>
+    <label><input type="checkbox" data-capture-confirm> Autorizo esta corrida</label>
+    <div>
+        <button type="button" data-capture-approve disabled>Autorizar con passkey</button>
+        <button type="button" data-capture-revoke disabled>Revocar autorización</button>
+        <button type="button" data-capture-refresh>Consultar estado</button>
+    </div>
+    <script type="application/json" data-capture-initial>{{ capture|tojson }}</script>
+</main>
+<script src="/static/js/ctt_batch_review.js?v=20261124-operational" defer></script>
+{% endblock %}

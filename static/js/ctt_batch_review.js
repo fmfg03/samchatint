@@ -559,4 +559,85 @@
         }
     }
     for (const root of document.querySelectorAll('[data-batch-review]')) new BatchPanel(root);
+
+    for (const root of document.querySelectorAll('[data-operational-capture]')) {
+        const find = selector => root.querySelector(selector);
+        const confirm = find('[data-capture-confirm]');
+        const approve = find('[data-capture-approve]');
+        const revoke = find('[data-capture-revoke]');
+        const refresh = find('[data-capture-refresh]');
+        const status = find('[data-capture-status]');
+        const results = find('[data-capture-results]');
+        const run = root.dataset.run;
+        if (!validUuid(run)) continue;
+        const nativePasskey = Boolean(window.isSecureContext && window.PublicKeyCredential && navigator.credentials?.get);
+        let view = JSON.parse(find('[data-capture-initial]').textContent);
+        let busy = false;
+        const states = {
+            prepared: 'Corrida pendiente de autorización.',
+            authorized: 'Corrida autorizada para ejecución.',
+            completed: 'Corrida finalizada. Consulta el reporte de Copa Telmex.',
+            revoked: 'Autorización revocada.',
+            expired: 'Autorización vencida.',
+        };
+        function render() {
+            status.textContent = states[stateOf(view)] || 'Consulta el estado de la corrida.';
+            if (!nativePasskey && stateOf(view) === 'prepared') {
+                status.textContent += ' Abre esta página en un navegador con tu passkey.';
+            }
+            results.hidden = !number(view.result_count);
+            if (!results.hidden) {
+                results.textContent = [
+                    `${number(view.teams)} equipos, ${number(view.players)} jugadores y ${number(view.staff)} técnicos guardados`,
+                    `${number(view.already_captured)} cédulas existentes`,
+                    `${number(view.omitted)} cédulas omitidas`,
+                ].join(' · ');
+            }
+            confirm.disabled = busy || stateOf(view) !== 'prepared';
+            approve.disabled = busy || !nativePasskey || confirm.disabled || !confirm.checked;
+            revoke.disabled = busy || stateOf(view) !== 'authorized';
+            refresh.disabled = busy;
+        }
+        async function request(suffix = '', data) {
+            const response = await fetch(`${API}/operational/${run}${suffix}`, {
+                credentials: 'same-origin', redirect: 'error', cache: 'no-store',
+                ...(data === undefined ? {} : {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json', 'X-CTT-BATCH-CSRF': root.dataset.csrf},
+                    body: JSON.stringify(data),
+                }),
+            });
+            if (!response.ok) throw new Error('No se pudo confirmar la acción. Consulta el estado.');
+            const result = await response.json();
+            if (result.run_id !== run) throw new Error('La respuesta no corresponde a esta corrida.');
+            return result;
+        }
+        async function act(action) {
+            if (busy) return;
+            busy = true;
+            render();
+            let error;
+            try { view = await action(); }
+            catch (failure) {
+                error = failure.name === 'NotAllowedError' ? 'La passkey se canceló o no está disponible.' : failure.message;
+            } finally {
+                busy = false;
+                render();
+                if (error) status.textContent = error;
+            }
+        }
+        confirm.addEventListener('change', render);
+        refresh.addEventListener('click', () => act(() => request()));
+        revoke.addEventListener('click', () => act(() => request('/revoke', {})));
+        approve.addEventListener('click', () => act(async () => {
+            if (!confirm.checked || !SHA.test(view.plan_sha256)) return view;
+            const challenge = await request('/challenge', {confirmed: true, plan_sha256: view.plan_sha256});
+            if (!validUuid(challenge.challenge_id)) throw new Error('El desafío no corresponde a esta corrida.');
+            const credential = await navigator.credentials.get(assertionOptions(challenge));
+            const result = await request('/assertion', {challenge_id: challenge.challenge_id, assertion: serialize(credential)});
+            confirm.checked = false;
+            return result;
+        }));
+        render();
+    }
 })();

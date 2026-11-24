@@ -301,6 +301,19 @@ def _validate_shape(value):
             additional = BATCH_CAPTURE_FIELDS
         if value.get("retained_analysis_only") is False:
             additional = additional | BATCH_ANALYSIS_FIELDS
+    if "capture_only_enabled" in value:
+        if (
+            type(value["capture_only_enabled"]) is not bool
+            or role not in {"batch-workflow", "writer", "issuer"}
+            or (
+                value["capture_only_enabled"]
+                and not value.get(
+                    "capture_enabled" if role == "batch-workflow" else "batch_enabled"
+                )
+            )
+        ):
+            raise RuntimeConfigurationDenied("explicit operational capture mode required")
+        additional = additional | {"capture_only_enabled"}
     if (
         value.get("schema")
         != (
@@ -746,6 +759,10 @@ async def _build_batch(stack, config, nonce_pool):
                 timeout=60,
             ),
         )
+    if config.get("capture_only_enabled"):
+        from devnous.copa_telmex.staff_capture_only import CaptureOnlyWorkflow
+
+        capture["capture_only"] = CaptureOnlyWorkflow(workflow_pool, batch_issuer_client)
     runtime = assemble_batch_review_runtime(
         enabled=True,
         capture_enabled=config["capture_enabled"],
@@ -831,19 +848,28 @@ async def build(config):
                 )
 
                 batch_pool = await _pool(stack, config["batch_issuer_dsn_file"])
+                batch_signing_key = Ed25519PrivateKey.from_private_bytes(
+                    _key(config["batch_signing_key_file"])
+                )
                 batch_issuer = PostgresBatchAssertionIssuer(
                     batch_pool,
                     signing_kid=config["batch_signing_kid"],
-                    signing_key=Ed25519PrivateKey.from_private_bytes(
-                        _key(config["batch_signing_key_file"])
-                    ),
+                    signing_key=batch_signing_key,
                     verifier_public_keys=_public(config["batch_verifier_public_keys"]),
                 )
+                capture_only_issuer = None
+                if config.get("capture_only_enabled"):
+                    from devnous.copa_telmex.staff_capture_only import CaptureOnlyIssuer
+
+                    capture_only_issuer = CaptureOnlyIssuer(
+                        batch_pool, kid=config["batch_signing_kid"], key=batch_signing_key
+                    )
                 mount_batch_issuer_rpc(
                     app,
                     issuer=batch_issuer,
                     channel_key=_key(config["batch_channel_key_file"]),
                     consume_nonce=nonces,
+                    capture_only_issuer=capture_only_issuer,
                 )
             yield app
             return
@@ -1213,6 +1239,43 @@ async def run_source_preparation(
             return result
 
 
+async def run_operational_capture(config, args):
+    from devnous.copa_telmex.staff_capture_only import (
+        CaptureOnlyWorkflow,
+        document_set_sha256,
+        execute_capture_only,
+        prepare_documents,
+    )
+
+    if not config.get("capture_only_enabled"):
+        raise RuntimeConfigurationDenied("operational capture is disabled")
+    async with AsyncExitStack() as stack:
+        if args.stage_capture_only:
+            if config["role"] != "batch-workflow":
+                raise RuntimeConfigurationDenied("private workflow role required")
+            manifests, documents = prepare_documents(
+                args.capture_manifest, args.capture_source_dir
+            )
+            if args.check:
+                return {
+                    "document_count": len(documents),
+                    "manifest_sha256": manifests,
+                    "document_set_sha256": document_set_sha256(documents),
+                    "staged": False,
+                }
+            pool = await _pool(stack, config["workflow_dsn_file"])
+            return await CaptureOnlyWorkflow(pool).stage(
+                args.operator_account, args.stage_capture_only, manifests, documents
+            )
+        if config["role"] != "writer":
+            raise RuntimeConfigurationDenied("private writer role required")
+        pool = await _pool(stack, config["capture_dsn_file"])
+        return await execute_capture_only(
+            pool, args.execute_capture_only,
+            issuer_public_keys=_public(config["batch_assertion_public_keys"]),
+        )
+
+
 def main():
     parser = argparse.ArgumentParser(
         description="Start an explicitly configured private CTT process"
@@ -1223,7 +1286,8 @@ def main():
         action="store_true",
         help="Validate local settings without opening databases/listeners",
     )
-    parser.add_argument(
+    actions = parser.add_mutually_exclusive_group()
+    actions.add_argument(
         "--prepare-sources",
         type=UUID,
         help="Observe an operator-admitted inventory; never capture",
@@ -1231,7 +1295,18 @@ def main():
     parser.add_argument("--inventory-root", type=Path)
     parser.add_argument("--preparation-cache-root", type=Path)
     parser.add_argument("--preparation-output-root", type=Path)
+    actions.add_argument("--stage-capture-only", type=UUID, metavar="RUN")
+    actions.add_argument("--execute-capture-only", type=UUID, metavar="RUN")
+    parser.add_argument("--operator-account", type=UUID)
+    parser.add_argument("--capture-manifest", action="append", type=Path)
+    parser.add_argument("--capture-source-dir", type=Path)
     args = parser.parse_args()
+    capture_inputs = (args.operator_account, args.capture_manifest, args.capture_source_dir)
+    if args.stage_capture_only:
+        if not all(capture_inputs):
+            parser.error("staging requires an operator account, manifests and source directory")
+    elif any(capture_inputs):
+        parser.error("capture inputs require --stage-capture-only")
     if args.prepare_sources:
         if args.inventory_root is None or args.preparation_cache_root is None:
             parser.error(
@@ -1302,6 +1377,17 @@ def main():
     ):
         parser.error("observation paths require explicit --prepare-sources")
     config = load_config(args.config)
+    if args.stage_capture_only or args.execute_capture_only:
+        if args.check and args.execute_capture_only:
+            parser.error("--check does not execute operational captures")
+        try:
+            result = asyncio.run(run_operational_capture(config, args))
+        except Exception:
+            raise SystemExit(
+                "Operational capture did not finish; consult the persisted status for this run"
+            ) from None
+        print(json.dumps(result, ensure_ascii=False))
+        return
     if args.check:
         print(json.dumps({"configuration": "valid", "role": config["role"]}))
         return

@@ -240,6 +240,14 @@ def _source_details(
     row: dict, *, include_category: bool = True
 ) -> list[tuple[str, Any]]:
     details: list[tuple[str, Any]] = []
+    capture_labels = (
+        {
+            "teams": "Equipos en el padrón activo",
+            "registrations": "Jugadores activos",
+        }
+        if "captured_teams" in row
+        else {}
+    )
     for key, value in row.items():
         if key in SOURCE_METADATA or (key == "category" and not include_category):
             continue
@@ -269,7 +277,9 @@ def _source_details(
                 )
             )
         elif isinstance(value, (str, int, float, bool)) or value is None:
-            label = FIELD_LABELS.get(key, key.replace("_", " ").capitalize())
+            label = capture_labels.get(
+                key, FIELD_LABELS.get(key, key.replace("_", " ").capitalize())
+            )
             details.append((label, value))
     return details
 

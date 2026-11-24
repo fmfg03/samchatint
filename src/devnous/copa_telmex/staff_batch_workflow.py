@@ -75,6 +75,7 @@ class BatchReviewWorkflowService:
         capture_enabled=False,
         worker_id=None,
         reserved_channel_secrets=(),
+        capture_only=None,
     ):
         if any(
             not callable(getattr(source_provider, name, None))
@@ -88,6 +89,7 @@ class BatchReviewWorkflowService:
         self.store, self.sources, self.verifier = store, source_provider, verifier
         self.issuer, self.capture = issuer, capture_adapter
         self.worker_store, self.capture_enabled = worker_store, capture_enabled
+        self._capture_only = capture_only
         self.worker_id = _uuid(worker_id or uuid4())
         self._reserved = tuple(reserved_channel_secrets)
         self._tasks = []
@@ -105,6 +107,25 @@ class BatchReviewWorkflowService:
 
     async def catalog(self, account_id):
         return await self.store.catalog(_uuid(account_id))
+
+    async def _capture_only_call(self, action, account_id, run_id, *args):
+        if self._capture_only is None:
+            raise BatchDenied("REVIEW_BLOCKED")
+        return await getattr(self._capture_only, action)(
+            _uuid(account_id), _uuid(run_id), *args
+        )
+
+    async def capture_only_status(self, account_id, run_id):
+        return await self._capture_only_call("status", account_id, run_id)
+
+    async def capture_only_challenge(self, account_id, run_id, payload):
+        return await self._capture_only_call("challenge", account_id, run_id, payload)
+
+    async def capture_only_assertion(self, account_id, run_id, payload):
+        return await self._capture_only_call("assertion", account_id, run_id, payload)
+
+    async def capture_only_revoke(self, account_id, run_id):
+        return await self._capture_only_call("revoke", account_id, run_id)
 
     async def create_run(self, account_id, payload):
         _keys(payload, {"edition_id", "source_manifest_hashes", "idempotency_key"})

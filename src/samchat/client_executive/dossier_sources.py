@@ -16,6 +16,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from devnous.copa_telmex.registration_read_model import (
     _rows,
+    capture_only_read_enabled,
     probe_registration_scope,
 )
 from devnous.gastos.services.document_amount_service import (
@@ -42,27 +43,64 @@ PHOTO_MAX_BYTES = 8 * 1024 * 1024
 PHOTO_MAX_PIXELS = 24_000_000
 PHOTO_BUCKETS = frozenset({"gallery-media", "gallery-photos"})
 
-# No participant identifiers are returned by this query. CURP is only used
-# within the authorized aggregate, after matching the canonical identity check.
-_ROSTER = """
-    SELECT t.id AS team_id, NULLIF(BTRIM(t.state), '') AS entity,
+
+def _roster_sql(capture_only: bool) -> str:
+    # No participant identifiers are returned by the aggregate. CURP is only
+    # used after matching the canonical identity check.
+    active_team = (
+        "NOT public.ctt_capture_only_pending(t.id)" if capture_only else "TRUE"
+    )
+    return f"""
+    SELECT t.id AS team_id, {active_team} AS active_team,
+           NULLIF(BTRIM(t.state), '') AS entity,
            NULLIF(BTRIM(t.category), '') AS category,
            NULLIF(BTRIM(t.gender), '') AS gender,
            t.updated_at AS team_updated_at, p.id AS player_id,
            p.updated_at AS player_updated_at, p.birth_date,
            CASE WHEN p.curp_valid IS TRUE
-                AND UPPER(BTRIM(p.curp)) ~ '^[A-Z]{4}[0-9]{6}[HM][A-Z]{5}[A-Z0-9][0-9]$'
+                AND UPPER(BTRIM(p.curp)) ~ '^[A-Z]{{4}}[0-9]{{6}}[HM][A-Z]{{5}}[A-Z0-9][0-9]$'
                 THEN UPPER(BTRIM(p.curp)) END AS identity_key
       FROM copa_telmex_tournament_editions e
       JOIN tournaments project ON project.id = e.tournament_id AND project.active
       JOIN copa_telmex_teams t ON t.tournament_slug = e.roster_slug
       LEFT JOIN copa_telmex_players p ON p.team_id = t.id
                                   AND p.governance_state IN ('ACTIVE', 'LEGACY_ACTIVE')
+                                  AND {active_team}
      WHERE e.active
        AND e.tournament_id = CAST(:tournament_id AS uuid)
        AND e.edition_year = :edition_year
        AND e.roster_slug = :roster_slug
 """
+
+
+_CAPTURE_REGISTRATION_TOTALS = """
+    SELECT entity, category, gender, GROUPING(entity, category, gender) AS scope_level,
+           COUNT(*) AS captured_teams,
+           COUNT(*) FILTER (WHERE NOT active_team) AS pending_eligibility_teams,
+           COALESCE(SUM((
+               SELECT COUNT(*) FROM copa_telmex_players p WHERE p.team_id = t.team_id
+                 AND p.governance_state IN ('ACTIVE', 'LEGACY_ACTIVE', 'PENDING_ELIGIBILITY')
+           )), 0) AS captured_players,
+           COALESCE(SUM((
+               SELECT COUNT(*) FROM copa_telmex_team_staff s WHERE s.team_id = t.team_id
+                 AND ((s.governance_state = 'ACTIVE' AND s.finality_receipt_id IS NOT NULL)
+                    OR s.governance_state = 'PENDING_ELIGIBILITY')
+           )), 0) AS captured_staff,
+           COALESCE(SUM((
+               SELECT COUNT(*) FROM copa_telmex_team_staff s WHERE s.team_id = t.team_id
+                 AND s.governance_state = 'ACTIVE' AND s.finality_receipt_id IS NOT NULL
+           )) FILTER (WHERE active_team), 0) AS active_staff
+      FROM (SELECT DISTINCT team_id, entity, category, gender, active_team FROM roster) t
+     GROUP BY GROUPING SETS ((entity, category, gender), ())
+"""
+
+_CAPTURE_FIELDS = (
+    "captured_teams",
+    "pending_eligibility_teams",
+    "captured_players",
+    "captured_staff",
+    "active_staff",
+)
 
 
 def _iso(value: Any) -> Any:
@@ -122,6 +160,7 @@ def _registration_row(row: dict) -> dict:
         ),
         "registrations_without_verified_identity": missing_identity,
         "updated_at": _iso(row["updated_at"]),
+        **{name: int(row[name]) for name in _CAPTURE_FIELDS if name in row},
     }
 
 
@@ -134,12 +173,33 @@ async def _registration(session: Any, scope: dict) -> dict:
 
     cutoff = await _age_cutoff(session, scope)
     try:
+        capture_only = await capture_only_read_enabled(session, scope["roster_slug"])
+        roster_sql = _roster_sql(capture_only)
+        capture_cte = (
+            f", captured AS ({_CAPTURE_REGISTRATION_TOTALS})" if capture_only else ""
+        )
+        capture_columns = (
+            ", " + ", ".join(f"captured.{column}" for column in _CAPTURE_FIELDS)
+            if capture_only
+            else ""
+        )
+        capture_join = (
+            """
+            JOIN captured ON captured.scope_level = enrolled.scope_level
+                AND captured.entity IS NOT DISTINCT FROM enrolled.entity
+                AND captured.category IS NOT DISTINCT FROM enrolled.category
+                AND captured.gender IS NOT DISTINCT FROM enrolled.gender
+        """
+            if capture_only
+            else ""
+        )
         grouped = await _rows(
             session,
-            f"""WITH roster AS ({_ROSTER})
+            f"""WITH roster AS ({roster_sql}),
+                 enrolled AS (
                 SELECT entity, category, gender,
                        GROUPING(entity, category, gender) AS scope_level,
-                       COUNT(DISTINCT team_id) AS teams,
+                       COUNT(DISTINCT team_id) FILTER (WHERE active_team) AS teams,
                        COUNT(player_id) AS registrations,
                        COUNT(DISTINCT identity_key) AS identified,
                        COUNT(player_id) FILTER (WHERE identity_key IS NULL)
@@ -147,14 +207,18 @@ async def _registration(session: Any, scope: dict) -> dict:
                        GREATEST(MAX(team_updated_at), MAX(player_updated_at))
                            AS updated_at
                   FROM roster
-                 GROUP BY GROUPING SETS ((entity, category, gender), ())
-                 ORDER BY scope_level, entity, category, gender""",
+                 GROUP BY GROUPING SETS ((entity, category, gender), ()))
+                 {capture_cte}
+                 SELECT enrolled.* {capture_columns}
+                   FROM enrolled {capture_join}
+                  ORDER BY enrolled.scope_level, enrolled.entity,
+                           enrolled.category, enrolled.gender""",
             scope,
         )
         ages = (
             await _rows(
                 session,
-                f"""WITH roster AS ({_ROSTER})
+                f"""WITH roster AS ({roster_sql})
                     SELECT entity, category, gender,
                            CASE WHEN birth_date <= :age_cutoff
                             THEN EXTRACT(YEAR FROM AGE(

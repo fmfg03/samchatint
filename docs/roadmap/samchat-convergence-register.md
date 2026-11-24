@@ -22,12 +22,13 @@ canon edits silently.
 
 | Protected source path | SHA-256 at Line 0 baseline |
 | --- | --- |
-| `SAMCHAT_CANON_FOR_CHATGPT_2026-09-10.md` | `27dd05dbf4a652001831508332ed2b1e07d17f21ca30275d5427f13c44188d4f` |
+| `SAMCHAT_CANON_FOR_CHATGPT_2026-09-10.md` | `0270f871212773b714abdc682e06dddee092fc48eeadd4eec4409fb7ac2cb7bf` |
 | `SAMCHAT_CODEBASE_SWEEP_REPORT_2026-09-10.md` | `d98e109c6790a7e2d2aac54c713675582f6994fcbf322dec436672cf64ed9ea1` |
-| `SAMCHAT_ENGINEERING_CANON_FOR_CHATGPT_2026-09-10.md` | `e69e2a2359de376ae14ad25f6d55534c091fe4c2c64f13c05fc59ac38c8e7a5f` |
+| `SAMCHAT_ENGINEERING_CANON_FOR_CHATGPT_2026-09-10.md` | `b5934aa1d16f93e4513206ea7ffb10a523d333d2427b65dc3e978322ba2520b1` |
 
 | Canon amendment date | Affected sources | Reason and evidence | Evidence state |
 | --- | --- | --- | --- |
+| 2026-11-24 | Product and Engineering canons | La persona responsable aprobó la captura de Copa Telmex 2026 con elegibilidad pendiente y consentimiento por corrida. Se mantienen los controles de la modalidad anterior. Véase `docs/roadmap/ctt-capture-only-20261124.md`. El Sweep conserva su alcance histórico. | Candidato en rama aislada con ensayo de escritura y lectura. La habilitación deportiva en el mismo equipo y el despliegue siguen pendientes. |
 | 2026-11-06 | Product and Engineering canons | Exact texts and technical specification explicitly approved by responsible user («aprobado»): national player photography is optional; missing photograph remains NULL and visible pending, supplied photographs keep source/integrity checks. Profile binds tenant/edition/manifest; strict profile, passkey and finality preserved. Evidence: docs/roadmap/ctt-national-photo-optional-20261106.md. Sweep unchanged: historical inventory remains true. | Approved design; tests, publication, deployment and human acceptance require separate receipts. |
 | 2026-10-27 | Engineering canon, section 20 | Explicitly human-approved separation of CTT append-only table ownership from the runtime role. Reason: native FK checks failed with 42501 when the runtime owned the tables with UPDATE revoked. Evidence: 20261027_copa_telmex_batch_table_owner.sql and real-login/production-owner regressions. Product and sweep unchanged: no new draft, team or eligibility authority. | Design and exact canon text approved; application and authenticated UAT require separate evidence. |
 | 2026-10-27 | Engineering canon, section 20 | Human-approved correction of CTT admission concurrency: transaction-scoped advisory locking preserves SELECT/INSERT-only batch privileges. Reason: authenticated pilot failed with PostgreSQL 42501 on FOR UPDATE. Evidence: docs/roadmap/ctt-pilot-batch-admission.md and runtime-role PostgreSQL regressions. Product and sweep unchanged: no change to draft/team/eligibility authority or historical inventory. | Approved scope and canon text; isolated implementation under validation, not merged, deployed or business accepted. |

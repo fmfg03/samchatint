@@ -151,6 +151,7 @@ def assemble_batch_review_runtime(
     effect_key=None,
     gate_public_keys=None,
     capture_client=None,
+    capture_only=None,
     analysis_producer=None,
     worker_id=None,
     max_source_bytes=512 * 1024 * 1024,
@@ -319,6 +320,7 @@ def assemble_batch_review_runtime(
         capture_enabled=capture_enabled,
         worker_id=worker_id,
         reserved_channel_secrets=tuple(reserved),
+        capture_only=capture_only,
     )
     app = create_batch_operations_app(
         service=service,

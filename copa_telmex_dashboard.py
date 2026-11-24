@@ -4818,6 +4818,10 @@ async def _visible_ctt_roster_teams(
         managed_slugs = await list_managed_ctt_roster_slugs(session)
     if scoped_request and roster_slug not in managed_slugs:
         raise HTTPException(503, "El padrón por edición de CTT no está disponible.")
+    unmanaged_pending = await _pending_ctt_roster_teams(
+        session, [team for team in teams if team.tournament_slug not in managed_slugs]
+    )
+    teams = [team for team in teams if team.id not in unmanaged_pending]
     ctt_teams = [team for team in teams if team.tournament_slug in managed_slugs]
     if not scoped_request and not ctt_teams:
         return teams
@@ -4847,6 +4851,25 @@ async def _visible_ctt_roster_teams(
     return [team for team in teams if team.id not in ctt_ids or team.id in permitted]
 
 
+async def _pending_ctt_roster_teams(
+    session: AsyncSession, teams: List[Team]
+) -> set[UUID]:
+    from devnous.copa_telmex.registration_read_model import (
+        CAPTURE_ONLY_ROSTER,
+        capture_only_read_enabled,
+    )
+
+    ids = [team.id for team in teams if team.tournament_slug == CAPTURE_ONLY_ROSTER]
+    if not ids or not await capture_only_read_enabled(session, CAPTURE_ONLY_ROSTER):
+        return set()
+    result = await session.scalars(
+        select(Team.id).where(
+            Team.id.in_(ids), func.public.ctt_capture_only_pending(Team.id)
+        )
+    )
+    return set(result)
+
+
 @app.get("/teams", response_class=HTMLResponse)
 async def list_teams(
     request: Request, roster_slug: str | None = None, state_code: str | None = None
@@ -4873,11 +4896,21 @@ async def list_teams(
                 roster_slug=roster_slug,
                 state_code=state_code,
             )
+            pending_teams = await _pending_ctt_roster_teams(session, all_teams)
 
             # Convert to dict for template
             teams_data = []
             for team in all_teams:
-                players = await copa_db.get_players_by_team(team.id)
+                eligibility_pending = team.id in pending_teams
+                if eligibility_pending:
+                    player_count = await session.scalar(
+                        select(func.count(Player.id)).where(
+                            Player.team_id == team.id,
+                            Player.governance_state == "PENDING_ELIGIBILITY",
+                        )
+                    )
+                else:
+                    player_count = len(await copa_db.get_players_by_team(team.id))
                 teams_data.append({
                     "id": str(team.id),
                     "name": team.name,
@@ -4885,7 +4918,8 @@ async def list_teams(
                     "gender": team.gender or "N/A",
                     "state": team.state or "N/A",
                     "municipality": getattr(team, "municipality", None) or "N/A",
-                    "player_count": len(players),
+                    "player_count": player_count,
+                    "eligibility_pending": eligibility_pending,
                     "created_at": team.created_at.strftime("%Y-%m-%d %H:%M")
                 })
 
@@ -4920,12 +4954,18 @@ async def view_team(request: Request, team_id: str):
                 raise HTTPException(status_code=404, detail="Team not found")
 
             scoped_ctt = False
+            eligibility_pending = False
             can_edit = True
             staff_data = []
             external_checks = []
             if CTT_ROSTER_SLUG.fullmatch(team.tournament_slug or ""):
                 employee = await get_current_empleado(request, session)
                 scoped_ctt = await _read_ctt_roster_team(session, employee, team)
+                eligibility_pending = bool(await _pending_ctt_roster_teams(session, [team]))
+                if eligibility_pending and not scoped_ctt:
+                    raise HTTPException(
+                        403, "El expediente está fuera de tu alcance de CTT."
+                    )
                 if scoped_ctt:
                     from devnous.copa_telmex.ctt_registration_report import (
                         ctt_registration_category,
@@ -4936,7 +4976,7 @@ async def view_team(request: Request, team_id: str):
                         "juvenil", "varonil"
                     }:
                         external_checks.append("FMF / Liga MX")
-                    can_edit = str(employee.rol).lower() in {
+                    can_edit = not eligibility_pending and str(employee.rol).lower() in {
                         "coordinador", "admin", "superadmin", "super_admin"
                     }
                     if can_edit:
@@ -4948,6 +4988,14 @@ async def view_team(request: Request, team_id: str):
                             if exc.status_code != 403:
                                 raise
                             can_edit = False
+                    staff_governance = (
+                        (TeamStaff.governance_state == "PENDING_ELIGIBILITY",)
+                        if eligibility_pending
+                        else (
+                            TeamStaff.governance_state == "ACTIVE",
+                            TeamStaff.finality_receipt_id.is_not(None),
+                        )
+                    )
                     staff = await session.execute(
                         select(
                             TeamStaff.role,
@@ -4959,8 +5007,7 @@ async def view_team(request: Request, team_id: str):
                         )
                         .where(
                             TeamStaff.team_id == team.id,
-                            TeamStaff.governance_state == "ACTIVE",
-                            TeamStaff.finality_receipt_id.is_not(None),
+                            *staff_governance,
                         )
                         .order_by(TeamStaff.staff_slot)
                     )
@@ -4977,7 +5024,17 @@ async def view_team(request: Request, team_id: str):
                         for person in staff
                     ]
 
-            players = await copa_db.get_players_by_team(team.id)
+            if eligibility_pending:
+                players = await session.scalars(
+                    select(Player)
+                    .where(
+                        Player.team_id == team.id,
+                        Player.governance_state == "PENDING_ELIGIBILITY",
+                    )
+                    .order_by(Player.roster_index, Player.id)
+                )
+            else:
+                players = await copa_db.get_players_by_team(team.id)
 
             # Convert to dict for template
             team_data = {
@@ -5026,6 +5083,7 @@ async def view_team(request: Request, team_id: str):
                     "external_checks": external_checks,
                     "can_edit": can_edit,
                     "scoped_ctt": scoped_ctt,
+                    "eligibility_pending": eligibility_pending,
                     "roster_slug": team.tournament_slug if scoped_ctt else None,
                 },
                 headers={"Cache-Control": "private, no-store"},
@@ -5067,13 +5125,21 @@ async def list_players(request: Request, needs_review: Optional[bool] = None):
                     session, request, list(teams.values()), managed_slugs=managed_slugs
                 )
             }
+            pending_teams = await _pending_ctt_roster_teams(
+                session, [teams[team_id] for team_id in visible_ids]
+            )
 
             # Convert to dict for template
             players_data = []
             for player, team in rows:
-                if team.id not in visible_ids or (
-                    team.tournament_slug in managed_slugs
-                    and player.governance_state not in {"ACTIVE", "LEGACY_ACTIVE"}
+                if (
+                    player.governance_state == "PENDING_ELIGIBILITY"
+                    or team.id not in visible_ids
+                    or team.id in pending_teams
+                    or (
+                        team.tournament_slug in managed_slugs
+                        and player.governance_state not in {"ACTIVE", "LEGACY_ACTIVE"}
+                    )
                 ):
                     continue
                 players_data.append({

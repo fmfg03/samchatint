@@ -689,3 +689,23 @@ La modalidad individual previa conserva su contrato. El app público no adquiere
 Aprobación humana expresa recibida el 2026-11-12: «arobada» sobre el ajuste y estos textos literales. Motivo: resolver preparación visual anterior a la admisión de documentos. Evidencia: `docs/roadmap/ctt-source-preparation-20261112.md`; recibo de aprobación ligado al SHA-256 `57b81061ac6b6419e354da19d2b77dde845c3881a953f16c18e7f732fe83dfd7`. Diseño aprobado; implementación, admisión operativa, despliegue y captura conservan sus recibos separados.
 
 La preparación previa usa un contrato de inventario tipado, separado del manifiesto de documentos, y observaciones ligadas a PDF, página, render y perfil exactos. No crea miembros, candidatos de calificación o autorizaciones de captura. El presupuesto admitido puede vincular esa preparación y las corridas de extracción posteriores a un techo monetario único: las reservas y costes se acumulan entre etapas y corridas bajo bloqueo SQL, sin reiniciar el límite al reintentar o crear otra corrida. La ausencia, revocación, vencimiento o discordancia de admisión detiene las llamadas. El uso incierto conserva su reserva. El proveedor, snapshot, cotización y cotas se fijan antes del primer uso; no se sustituyen silenciosamente. El segmentador conserva ambigüedades y el censo completo; ninguna salida del modelo admite fuentes por sí sola.
+
+### 2026-11-24 — Captura operativa con elegibilidad pendiente
+
+Diseño técnico aprobado el 24 de noviembre de 2026. El permiso adicional
+se vincula a Copa Telmex 2026, al operador y a la huella de los
+documentos de la corrida. El emisor verifica una sola passkey sobre el
+conjunto exacto. El escritor privado verifica que el consentimiento siga
+vigente antes de cada transacción. Cada cédula guarda sus filas de
+equipo, jugadores y técnicos, sus referencias de fuente y su resultado
+en la misma transacción. La identidad por página y el recibo persistido
+controlan colisiones con las capturas anteriores y recuperan reintentos.
+
+La marca protegida de equipo y el estado `PENDING_ELIGIBILITY` de sus
+personas permiten leer el registro en el reporte autorizado y excluirlo
+de la elegibilidad. La transición deportiva exige su propia autoridad y
+mantiene la identidad del equipo. El proceso se conserva deshabilitado
+hasta instalar la migración y la facultad específicas.
+
+Razón y evidencia de diseño
+[`docs/roadmap/ctt-capture-only-20261124.md`](docs/roadmap/ctt-capture-only-20261124.md).

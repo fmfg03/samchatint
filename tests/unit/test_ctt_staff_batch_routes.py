@@ -67,6 +67,24 @@ def boundary():
             self.record("create_run", actor, payload)
             return {"run_id": str(run), "status": "preparing"}
 
+        async def capture_only_status(self, actor, requested):
+            self.record("capture_only_status", actor, requested)
+            return {
+                "run_id": str(requested),
+                "state": "prepared",
+                "document_count": 364,
+                "plan_sha256": "a" * 64,
+                **state.response_extra,
+            }
+
+        async def capture_only_challenge(self, actor, requested, payload):
+            self.record("capture_only_challenge", actor, requested, payload)
+            return {"run_id": str(requested), "challenge_id": str(attempt)}
+
+        async def capture_only_assertion(self, actor, requested, payload):
+            self.record("capture_only_assertion", actor, requested, payload)
+            return {"run_id": str(requested), "state": "authorized"}
+
         async def view(self, actor, requested, offset=0, limit=50):
             self.record("view", actor, requested, offset, limit)
             if requested != run:
@@ -233,6 +251,27 @@ def post(b, suffix, payload, **kwargs):
         headers={"Origin": ORIGIN, CSRF_HEADER: b.token},
         **kwargs,
     )
+
+
+def test_operational_capture_requires_session_csrf_and_exact_plan(boundary):
+    b = boundary
+    suffix = f"/operational/{b.run}"
+    api = "/api/registration-review-batches" + suffix
+    response = b.client.get(api)
+    assert response.json()["document_count"] == 364
+    page = b.client.get("/registration-review-batches" + suffix)
+    assert "Autorizar con passkey" in page.text
+    assert "Captura de Copa Telmex 2026" in page.text
+    plan = {"confirmed": True, "plan_sha256": "a" * 64}
+    assert b.client.post(api + "/challenge", json=plan).status_code == 403
+    assert post(b, suffix + "/challenge", {**plan, "confirmed": False}).status_code == 400
+    assert post(b, suffix + "/challenge", plan).json()["challenge_id"] == b.attempt
+    response = post(b, suffix + "/assertion", {"challenge_id": b.attempt, "assertion": {}})
+    assert response.json()["state"] == "authorized"
+    b.state.response_extra = {"proof_bytes": "private"}
+    response = b.client.get(api)
+    assert response.status_code == 503
+    assert "private" not in response.text
 
 
 def cases(b):
