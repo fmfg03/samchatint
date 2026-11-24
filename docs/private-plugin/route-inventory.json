@@ -1,6 +1,6 @@
 {
   "baseline": "6cd122f1030ab39631d77e706a9f5a1a7192231d",
-  "source_file_count": 552,
+  "source_file_count": 557,
   "exclusions": [
     "Private plugin integration package excluded from business-source inventory; baseline pinned deliberately, source hashes detect changes",
     "Active frontend is not versioned here; UI function/profile parity remains UNPROVEN",
@@ -18,7 +18,7 @@
       "source": "copa_telmex_dashboard.py",
       "line": 1945,
       "handler": "serve_photo_asset",
-      "source_sha256": "1f62b5aef40464b1861bd6c4a5570e65ede240ce690ad975b56ac62649387cb5",
+      "source_sha256": "c7b010f251f9420c73280c06fea74c376dc996068ba52ba2dfb97a9b73f9ba22",
       "method": "GET",
       "paths": [
         "/photos/{path:path}"
@@ -69,7 +69,7 @@
       "source": "copa_telmex_dashboard.py",
       "line": 1974,
       "handler": "serve_committed_registration_photo",
-      "source_sha256": "1f62b5aef40464b1861bd6c4a5570e65ede240ce690ad975b56ac62649387cb5",
+      "source_sha256": "c7b010f251f9420c73280c06fea74c376dc996068ba52ba2dfb97a9b73f9ba22",
       "method": "GET",
       "paths": [
         "/api/registration-photos/{photo_sha256}"
@@ -121,7 +121,7 @@
       "source": "copa_telmex_dashboard.py",
       "line": 2054,
       "handler": "password_change_discovery",
-      "source_sha256": "1f62b5aef40464b1861bd6c4a5570e65ede240ce690ad975b56ac62649387cb5",
+      "source_sha256": "c7b010f251f9420c73280c06fea74c376dc996068ba52ba2dfb97a9b73f9ba22",
       "method": "GET",
       "paths": [
         "/.well-known/change-password"
@@ -169,7 +169,7 @@
       "source": "copa_telmex_dashboard.py",
       "line": 4325,
       "handler": "copa_america_spa",
-      "source_sha256": "1f62b5aef40464b1861bd6c4a5570e65ede240ce690ad975b56ac62649387cb5",
+      "source_sha256": "c7b010f251f9420c73280c06fea74c376dc996068ba52ba2dfb97a9b73f9ba22",
       "method": "GET",
       "paths": [
         "/copa-america"
@@ -219,7 +219,7 @@
       "source": "copa_telmex_dashboard.py",
       "line": 4325,
       "handler": "copa_america_spa",
-      "source_sha256": "1f62b5aef40464b1861bd6c4a5570e65ede240ce690ad975b56ac62649387cb5",
+      "source_sha256": "c7b010f251f9420c73280c06fea74c376dc996068ba52ba2dfb97a9b73f9ba22",
       "method": "GET",
       "paths": [
         "/copa-america/"
@@ -269,7 +269,7 @@
       "source": "copa_telmex_dashboard.py",
       "line": 4325,
       "handler": "copa_america_spa",
-      "source_sha256": "1f62b5aef40464b1861bd6c4a5570e65ede240ce690ad975b56ac62649387cb5",
+      "source_sha256": "c7b010f251f9420c73280c06fea74c376dc996068ba52ba2dfb97a9b73f9ba22",
       "method": "GET",
       "paths": [
         "/copa-america/{path:path}"
@@ -319,7 +319,7 @@
       "source": "copa_telmex_dashboard.py",
       "line": 4340,
       "handler": "assistant_spa_alias",
-      "source_sha256": "1f62b5aef40464b1861bd6c4a5570e65ede240ce690ad975b56ac62649387cb5",
+      "source_sha256": "c7b010f251f9420c73280c06fea74c376dc996068ba52ba2dfb97a9b73f9ba22",
       "method": "GET",
       "paths": [
         "/assistant"
@@ -382,7 +382,7 @@
       "source": "copa_telmex_dashboard.py",
       "line": 4340,
       "handler": "assistant_spa_alias",
-      "source_sha256": "1f62b5aef40464b1861bd6c4a5570e65ede240ce690ad975b56ac62649387cb5",
+      "source_sha256": "c7b010f251f9420c73280c06fea74c376dc996068ba52ba2dfb97a9b73f9ba22",
       "method": "GET",
       "paths": [
         "/assistant/"
@@ -445,7 +445,7 @@
       "source": "copa_telmex_dashboard.py",
       "line": 4340,
       "handler": "assistant_spa_alias",
-      "source_sha256": "1f62b5aef40464b1861bd6c4a5570e65ede240ce690ad975b56ac62649387cb5",
+      "source_sha256": "c7b010f251f9420c73280c06fea74c376dc996068ba52ba2dfb97a9b73f9ba22",
       "method": "GET",
       "paths": [
         "/assistant/{path:path}"
@@ -508,7 +508,7 @@
       "source": "copa_telmex_dashboard.py",
       "line": 4364,
       "handler": "rag_spa_alias",
-      "source_sha256": "1f62b5aef40464b1861bd6c4a5570e65ede240ce690ad975b56ac62649387cb5",
+      "source_sha256": "c7b010f251f9420c73280c06fea74c376dc996068ba52ba2dfb97a9b73f9ba22",
       "method": "GET",
       "paths": [
         "/RAG"
@@ -558,7 +558,7 @@
       "source": "copa_telmex_dashboard.py",
       "line": 4364,
       "handler": "rag_spa_alias",
-      "source_sha256": "1f62b5aef40464b1861bd6c4a5570e65ede240ce690ad975b56ac62649387cb5",
+      "source_sha256": "c7b010f251f9420c73280c06fea74c376dc996068ba52ba2dfb97a9b73f9ba22",
       "method": "GET",
       "paths": [
         "/RAG/"
@@ -608,7 +608,7 @@
       "source": "copa_telmex_dashboard.py",
       "line": 4364,
       "handler": "rag_spa_alias",
-      "source_sha256": "1f62b5aef40464b1861bd6c4a5570e65ede240ce690ad975b56ac62649387cb5",
+      "source_sha256": "c7b010f251f9420c73280c06fea74c376dc996068ba52ba2dfb97a9b73f9ba22",
       "method": "GET",
       "paths": [
         "/RAG/{path:path}"
@@ -658,7 +658,7 @@
       "source": "copa_telmex_dashboard.py",
       "line": 4364,
       "handler": "rag_spa_alias",
-      "source_sha256": "1f62b5aef40464b1861bd6c4a5570e65ede240ce690ad975b56ac62649387cb5",
+      "source_sha256": "c7b010f251f9420c73280c06fea74c376dc996068ba52ba2dfb97a9b73f9ba22",
       "method": "GET",
       "paths": [
         "/rag"
@@ -708,7 +708,7 @@
       "source": "copa_telmex_dashboard.py",
       "line": 4364,
       "handler": "rag_spa_alias",
-      "source_sha256": "1f62b5aef40464b1861bd6c4a5570e65ede240ce690ad975b56ac62649387cb5",
+      "source_sha256": "c7b010f251f9420c73280c06fea74c376dc996068ba52ba2dfb97a9b73f9ba22",
       "method": "GET",
       "paths": [
         "/rag/"
@@ -758,7 +758,7 @@
       "source": "copa_telmex_dashboard.py",
       "line": 4364,
       "handler": "rag_spa_alias",
-      "source_sha256": "1f62b5aef40464b1861bd6c4a5570e65ede240ce690ad975b56ac62649387cb5",
+      "source_sha256": "c7b010f251f9420c73280c06fea74c376dc996068ba52ba2dfb97a9b73f9ba22",
       "method": "GET",
       "paths": [
         "/rag/{path:path}"
@@ -808,7 +808,7 @@
       "source": "copa_telmex_dashboard.py",
       "line": 4382,
       "handler": "admin_spa_alias",
-      "source_sha256": "1f62b5aef40464b1861bd6c4a5570e65ede240ce690ad975b56ac62649387cb5",
+      "source_sha256": "c7b010f251f9420c73280c06fea74c376dc996068ba52ba2dfb97a9b73f9ba22",
       "method": "GET",
       "paths": [
         "/admin"
@@ -869,7 +869,7 @@
       "source": "copa_telmex_dashboard.py",
       "line": 4382,
       "handler": "admin_spa_alias",
-      "source_sha256": "1f62b5aef40464b1861bd6c4a5570e65ede240ce690ad975b56ac62649387cb5",
+      "source_sha256": "c7b010f251f9420c73280c06fea74c376dc996068ba52ba2dfb97a9b73f9ba22",
       "method": "GET",
       "paths": [
         "/admin/"
@@ -930,7 +930,7 @@
       "source": "copa_telmex_dashboard.py",
       "line": 4400,
       "handler": "folders_spa_alias",
-      "source_sha256": "1f62b5aef40464b1861bd6c4a5570e65ede240ce690ad975b56ac62649387cb5",
+      "source_sha256": "c7b010f251f9420c73280c06fea74c376dc996068ba52ba2dfb97a9b73f9ba22",
       "method": "GET",
       "paths": [
         "/folders"
@@ -980,7 +980,7 @@
       "source": "copa_telmex_dashboard.py",
       "line": 4400,
       "handler": "folders_spa_alias",
-      "source_sha256": "1f62b5aef40464b1861bd6c4a5570e65ede240ce690ad975b56ac62649387cb5",
+      "source_sha256": "c7b010f251f9420c73280c06fea74c376dc996068ba52ba2dfb97a9b73f9ba22",
       "method": "GET",
       "paths": [
         "/folders/"
@@ -1030,7 +1030,7 @@
       "source": "copa_telmex_dashboard.py",
       "line": 4400,
       "handler": "folders_spa_alias",
-      "source_sha256": "1f62b5aef40464b1861bd6c4a5570e65ede240ce690ad975b56ac62649387cb5",
+      "source_sha256": "c7b010f251f9420c73280c06fea74c376dc996068ba52ba2dfb97a9b73f9ba22",
       "method": "GET",
       "paths": [
         "/folders/{path:path}"
@@ -1080,7 +1080,7 @@
       "source": "copa_telmex_dashboard.py",
       "line": 4419,
       "handler": "operations_spa_alias",
-      "source_sha256": "1f62b5aef40464b1861bd6c4a5570e65ede240ce690ad975b56ac62649387cb5",
+      "source_sha256": "c7b010f251f9420c73280c06fea74c376dc996068ba52ba2dfb97a9b73f9ba22",
       "method": "GET",
       "paths": [
         "/operations"
@@ -1130,7 +1130,7 @@
       "source": "copa_telmex_dashboard.py",
       "line": 4419,
       "handler": "operations_spa_alias",
-      "source_sha256": "1f62b5aef40464b1861bd6c4a5570e65ede240ce690ad975b56ac62649387cb5",
+      "source_sha256": "c7b010f251f9420c73280c06fea74c376dc996068ba52ba2dfb97a9b73f9ba22",
       "method": "GET",
       "paths": [
         "/operations/"
@@ -1180,7 +1180,7 @@
       "source": "copa_telmex_dashboard.py",
       "line": 4419,
       "handler": "operations_spa_alias",
-      "source_sha256": "1f62b5aef40464b1861bd6c4a5570e65ede240ce690ad975b56ac62649387cb5",
+      "source_sha256": "c7b010f251f9420c73280c06fea74c376dc996068ba52ba2dfb97a9b73f9ba22",
       "method": "GET",
       "paths": [
         "/operations/{path:path}"
@@ -1230,7 +1230,7 @@
       "source": "copa_telmex_dashboard.py",
       "line": 4437,
       "handler": "finance_root_alias",
-      "source_sha256": "1f62b5aef40464b1861bd6c4a5570e65ede240ce690ad975b56ac62649387cb5",
+      "source_sha256": "c7b010f251f9420c73280c06fea74c376dc996068ba52ba2dfb97a9b73f9ba22",
       "method": "GET",
       "paths": [
         "/finance"
@@ -1278,7 +1278,7 @@
       "source": "copa_telmex_dashboard.py",
       "line": 4437,
       "handler": "finance_root_alias",
-      "source_sha256": "1f62b5aef40464b1861bd6c4a5570e65ede240ce690ad975b56ac62649387cb5",
+      "source_sha256": "c7b010f251f9420c73280c06fea74c376dc996068ba52ba2dfb97a9b73f9ba22",
       "method": "GET",
       "paths": [
         "/finance/"
@@ -1326,7 +1326,7 @@
       "source": "copa_telmex_dashboard.py",
       "line": 4447,
       "handler": "finance_expenses_alias",
-      "source_sha256": "1f62b5aef40464b1861bd6c4a5570e65ede240ce690ad975b56ac62649387cb5",
+      "source_sha256": "c7b010f251f9420c73280c06fea74c376dc996068ba52ba2dfb97a9b73f9ba22",
       "method": "GET",
       "paths": [
         "/finance/expenses"
@@ -1374,7 +1374,7 @@
       "source": "copa_telmex_dashboard.py",
       "line": 4447,
       "handler": "finance_expenses_alias",
-      "source_sha256": "1f62b5aef40464b1861bd6c4a5570e65ede240ce690ad975b56ac62649387cb5",
+      "source_sha256": "c7b010f251f9420c73280c06fea74c376dc996068ba52ba2dfb97a9b73f9ba22",
       "method": "GET",
       "paths": [
         "/finance/expenses/"
@@ -1422,7 +1422,7 @@
       "source": "copa_telmex_dashboard.py",
       "line": 4456,
       "handler": "finance_my_expenses_alias",
-      "source_sha256": "1f62b5aef40464b1861bd6c4a5570e65ede240ce690ad975b56ac62649387cb5",
+      "source_sha256": "c7b010f251f9420c73280c06fea74c376dc996068ba52ba2dfb97a9b73f9ba22",
       "method": "GET",
       "paths": [
         "/finance/my-expenses"
@@ -1470,7 +1470,7 @@
       "source": "copa_telmex_dashboard.py",
       "line": 4456,
       "handler": "finance_my_expenses_alias",
-      "source_sha256": "1f62b5aef40464b1861bd6c4a5570e65ede240ce690ad975b56ac62649387cb5",
+      "source_sha256": "c7b010f251f9420c73280c06fea74c376dc996068ba52ba2dfb97a9b73f9ba22",
       "method": "GET",
       "paths": [
         "/finance/my-expenses/"
@@ -1518,7 +1518,7 @@
       "source": "copa_telmex_dashboard.py",
       "line": 4465,
       "handler": "finance_accounts_alias",
-      "source_sha256": "1f62b5aef40464b1861bd6c4a5570e65ede240ce690ad975b56ac62649387cb5",
+      "source_sha256": "c7b010f251f9420c73280c06fea74c376dc996068ba52ba2dfb97a9b73f9ba22",
       "method": "GET",
       "paths": [
         "/finance/accounts"
@@ -1566,7 +1566,7 @@
       "source": "copa_telmex_dashboard.py",
       "line": 4465,
       "handler": "finance_accounts_alias",
-      "source_sha256": "1f62b5aef40464b1861bd6c4a5570e65ede240ce690ad975b56ac62649387cb5",
+      "source_sha256": "c7b010f251f9420c73280c06fea74c376dc996068ba52ba2dfb97a9b73f9ba22",
       "method": "GET",
       "paths": [
         "/finance/accounts/"
@@ -1614,7 +1614,7 @@
       "source": "copa_telmex_dashboard.py",
       "line": 4474,
       "handler": "finance_unmapped_alias",
-      "source_sha256": "1f62b5aef40464b1861bd6c4a5570e65ede240ce690ad975b56ac62649387cb5",
+      "source_sha256": "c7b010f251f9420c73280c06fea74c376dc996068ba52ba2dfb97a9b73f9ba22",
       "method": "GET",
       "paths": [
         "/finance/unmapped"
@@ -1662,7 +1662,7 @@
       "source": "copa_telmex_dashboard.py",
       "line": 4474,
       "handler": "finance_unmapped_alias",
-      "source_sha256": "1f62b5aef40464b1861bd6c4a5570e65ede240ce690ad975b56ac62649387cb5",
+      "source_sha256": "c7b010f251f9420c73280c06fea74c376dc996068ba52ba2dfb97a9b73f9ba22",
       "method": "GET",
       "paths": [
         "/finance/unmapped/"
@@ -1710,7 +1710,7 @@
       "source": "copa_telmex_dashboard.py",
       "line": 4484,
       "handler": "copa_telmex_spa",
-      "source_sha256": "1f62b5aef40464b1861bd6c4a5570e65ede240ce690ad975b56ac62649387cb5",
+      "source_sha256": "c7b010f251f9420c73280c06fea74c376dc996068ba52ba2dfb97a9b73f9ba22",
       "method": "GET",
       "paths": [
         "/telmex"
@@ -1760,7 +1760,7 @@
       "source": "copa_telmex_dashboard.py",
       "line": 4484,
       "handler": "copa_telmex_spa",
-      "source_sha256": "1f62b5aef40464b1861bd6c4a5570e65ede240ce690ad975b56ac62649387cb5",
+      "source_sha256": "c7b010f251f9420c73280c06fea74c376dc996068ba52ba2dfb97a9b73f9ba22",
       "method": "GET",
       "paths": [
         "/telmex/"
@@ -1810,7 +1810,7 @@
       "source": "copa_telmex_dashboard.py",
       "line": 4484,
       "handler": "copa_telmex_spa",
-      "source_sha256": "1f62b5aef40464b1861bd6c4a5570e65ede240ce690ad975b56ac62649387cb5",
+      "source_sha256": "c7b010f251f9420c73280c06fea74c376dc996068ba52ba2dfb97a9b73f9ba22",
       "method": "GET",
       "paths": [
         "/telmex/{path:path}"
@@ -1860,7 +1860,7 @@
       "source": "copa_telmex_dashboard.py",
       "line": 4580,
       "handler": "root_enterprise_home",
-      "source_sha256": "1f62b5aef40464b1861bd6c4a5570e65ede240ce690ad975b56ac62649387cb5",
+      "source_sha256": "c7b010f251f9420c73280c06fea74c376dc996068ba52ba2dfb97a9b73f9ba22",
       "method": "GET",
       "paths": [
         "/"
@@ -1908,7 +1908,7 @@
       "source": "copa_telmex_dashboard.py",
       "line": 4594,
       "handler": "healthz",
-      "source_sha256": "1f62b5aef40464b1861bd6c4a5570e65ede240ce690ad975b56ac62649387cb5",
+      "source_sha256": "c7b010f251f9420c73280c06fea74c376dc996068ba52ba2dfb97a9b73f9ba22",
       "method": "GET",
       "paths": [
         "/healthz"
@@ -1956,7 +1956,7 @@
       "source": "copa_telmex_dashboard.py",
       "line": 4609,
       "handler": "readyz",
-      "source_sha256": "1f62b5aef40464b1861bd6c4a5570e65ede240ce690ad975b56ac62649387cb5",
+      "source_sha256": "c7b010f251f9420c73280c06fea74c376dc996068ba52ba2dfb97a9b73f9ba22",
       "method": "GET",
       "paths": [
         "/readyz"
@@ -2004,7 +2004,7 @@
       "source": "copa_telmex_dashboard.py",
       "line": 4659,
       "handler": "tournament_selector",
-      "source_sha256": "1f62b5aef40464b1861bd6c4a5570e65ede240ce690ad975b56ac62649387cb5",
+      "source_sha256": "c7b010f251f9420c73280c06fea74c376dc996068ba52ba2dfb97a9b73f9ba22",
       "method": "GET",
       "paths": [
         "/torneos"
@@ -2052,7 +2052,7 @@
       "source": "copa_telmex_dashboard.py",
       "line": 4672,
       "handler": "home",
-      "source_sha256": "1f62b5aef40464b1861bd6c4a5570e65ede240ce690ad975b56ac62649387cb5",
+      "source_sha256": "c7b010f251f9420c73280c06fea74c376dc996068ba52ba2dfb97a9b73f9ba22",
       "method": "GET",
       "paths": [
         "/dashboard"
@@ -2107,7 +2107,7 @@
       "source": "copa_telmex_dashboard.py",
       "line": 4757,
       "handler": "get_stats",
-      "source_sha256": "1f62b5aef40464b1861bd6c4a5570e65ede240ce690ad975b56ac62649387cb5",
+      "source_sha256": "c7b010f251f9420c73280c06fea74c376dc996068ba52ba2dfb97a9b73f9ba22",
       "method": "GET",
       "paths": [
         "/api/stats"
@@ -2151,11 +2151,11 @@
       "status": "DISABLED; CANONICAL_SCOPE_UNPROVEN; route presence is not adapter or UI parity proof"
     },
     {
-      "id": "92d5728a7761",
+      "id": "a899ea86905c",
       "source": "copa_telmex_dashboard.py",
-      "line": 4851,
+      "line": 4874,
       "handler": "list_teams",
-      "source_sha256": "1f62b5aef40464b1861bd6c4a5570e65ede240ce690ad975b56ac62649387cb5",
+      "source_sha256": "c7b010f251f9420c73280c06fea74c376dc996068ba52ba2dfb97a9b73f9ba22",
       "method": "GET",
       "paths": [
         "/teams"
@@ -2183,7 +2183,7 @@
       ],
       "service_candidates": [],
       "canonical_owner": "ROUTE OWNER ONLY; service authority unproven: copa_telmex_dashboard.py:list_teams",
-      "proposed_tool": "registration_list_teams_get_92d572",
+      "proposed_tool": "registration_list_teams_get_a899ea",
       "scope_proposal": "registration:read; never grants business authority",
       "object_parameters": [
         "roster_slug",
@@ -2202,11 +2202,11 @@
       "status": "DISABLED; CANONICAL_SCOPE_UNPROVEN; route presence is not adapter or UI parity proof"
     },
     {
-      "id": "ba91a490f490",
+      "id": "ca8822ca4d53",
       "source": "copa_telmex_dashboard.py",
-      "line": 4907,
+      "line": 4941,
       "handler": "view_team",
-      "source_sha256": "1f62b5aef40464b1861bd6c4a5570e65ede240ce690ad975b56ac62649387cb5",
+      "source_sha256": "c7b010f251f9420c73280c06fea74c376dc996068ba52ba2dfb97a9b73f9ba22",
       "method": "GET",
       "paths": [
         "/team/{team_id}"
@@ -2235,7 +2235,7 @@
       ],
       "service_candidates": [],
       "canonical_owner": "ROUTE OWNER ONLY; service authority unproven: copa_telmex_dashboard.py:view_team",
-      "proposed_tool": "registration_view_team_get_ba91a4",
+      "proposed_tool": "registration_view_team_get_ca8822",
       "scope_proposal": "registration:read; never grants business authority",
       "object_parameters": [
         "team_id"
@@ -2253,11 +2253,11 @@
       "status": "DISABLED; CANONICAL_SCOPE_UNPROVEN; route presence is not adapter or UI parity proof"
     },
     {
-      "id": "24df1897d3cf",
+      "id": "8e70bf881c03",
       "source": "copa_telmex_dashboard.py",
-      "line": 5042,
+      "line": 5100,
       "handler": "list_players",
-      "source_sha256": "1f62b5aef40464b1861bd6c4a5570e65ede240ce690ad975b56ac62649387cb5",
+      "source_sha256": "c7b010f251f9420c73280c06fea74c376dc996068ba52ba2dfb97a9b73f9ba22",
       "method": "GET",
       "paths": [
         "/players"
@@ -2285,7 +2285,7 @@
       ],
       "service_candidates": [],
       "canonical_owner": "ROUTE OWNER ONLY; service authority unproven: copa_telmex_dashboard.py:list_players",
-      "proposed_tool": "registration_list_players_get_24df18",
+      "proposed_tool": "registration_list_players_get_8e70bf",
       "scope_proposal": "registration:read; never grants business authority",
       "object_parameters": [
         "needs_review"
@@ -2303,11 +2303,11 @@
       "status": "DISABLED; CANONICAL_SCOPE_UNPROVEN; route presence is not adapter or UI parity proof"
     },
     {
-      "id": "bda2135a68d9",
+      "id": "c89ffb25093e",
       "source": "copa_telmex_dashboard.py",
-      "line": 5108,
+      "line": 5174,
       "handler": "list_registration_review_sessions",
-      "source_sha256": "1f62b5aef40464b1861bd6c4a5570e65ede240ce690ad975b56ac62649387cb5",
+      "source_sha256": "c7b010f251f9420c73280c06fea74c376dc996068ba52ba2dfb97a9b73f9ba22",
       "method": "GET",
       "paths": [
         "/registration-review"
@@ -2335,7 +2335,7 @@
       ],
       "service_candidates": [],
       "canonical_owner": "ROUTE OWNER ONLY; service authority unproven: copa_telmex_dashboard.py:list_registration_review_sessions",
-      "proposed_tool": "registration_list_registration_review_sessions_get_bda213",
+      "proposed_tool": "registration_list_registration_review_sessions_get_c89ffb",
       "scope_proposal": "registration:read; never grants business authority",
       "object_parameters": [],
       "business_scope": "current employee + effective faculty + object + organization/legal entity + portfolio/tournament; UNPROVEN",
@@ -2351,11 +2351,11 @@
       "status": "DISABLED; CANONICAL_SCOPE_UNPROVEN; route presence is not adapter or UI parity proof"
     },
     {
-      "id": "a873a7365f75",
+      "id": "9df2fc2a7cdf",
       "source": "copa_telmex_dashboard.py",
-      "line": 5163,
+      "line": 5229,
       "handler": "new_registration_review_session",
-      "source_sha256": "1f62b5aef40464b1861bd6c4a5570e65ede240ce690ad975b56ac62649387cb5",
+      "source_sha256": "c7b010f251f9420c73280c06fea74c376dc996068ba52ba2dfb97a9b73f9ba22",
       "method": "GET",
       "paths": [
         "/registration-review/new"
@@ -2383,7 +2383,7 @@
       ],
       "service_candidates": [],
       "canonical_owner": "ROUTE OWNER ONLY; service authority unproven: copa_telmex_dashboard.py:new_registration_review_session",
-      "proposed_tool": "registration_new_registration_review_session_get_a873a7",
+      "proposed_tool": "registration_new_registration_review_session_get_9df2fc",
       "scope_proposal": "registration:read; never grants business authority",
       "object_parameters": [],
       "business_scope": "current employee + effective faculty + object + organization/legal entity + portfolio/tournament; UNPROVEN",
@@ -2399,11 +2399,11 @@
       "status": "DISABLED; CANONICAL_SCOPE_UNPROVEN; route presence is not adapter or UI parity proof"
     },
     {
-      "id": "0f363551e20c",
+      "id": "bf1233d088f2",
       "source": "copa_telmex_dashboard.py",
-      "line": 5180,
+      "line": 5246,
       "handler": "create_registration_review_session",
-      "source_sha256": "1f62b5aef40464b1861bd6c4a5570e65ede240ce690ad975b56ac62649387cb5",
+      "source_sha256": "c7b010f251f9420c73280c06fea74c376dc996068ba52ba2dfb97a9b73f9ba22",
       "method": "POST",
       "paths": [
         "/api/registration-review"
@@ -2433,7 +2433,7 @@
         "session.commit"
       ],
       "canonical_owner": "ROUTE OWNER ONLY; service authority unproven: copa_telmex_dashboard.py:create_registration_review_session",
-      "proposed_tool": "registration_create_registration_review_session_post_0f3635",
+      "proposed_tool": "registration_create_registration_review_session_post_bf1233",
       "scope_proposal": "registration:write; never grants business authority",
       "object_parameters": [],
       "business_scope": "current employee + effective faculty + object + organization/legal entity + portfolio/tournament; UNPROVEN",
@@ -2452,11 +2452,11 @@
       "status": "DISABLED; CANONICAL_SCOPE_UNPROVEN; route presence is not adapter or UI parity proof"
     },
     {
-      "id": "58a4159dec43",
+      "id": "44c79856be17",
       "source": "copa_telmex_dashboard.py",
-      "line": 5253,
+      "line": 5319,
       "handler": "admit_registration_review_batch",
-      "source_sha256": "1f62b5aef40464b1861bd6c4a5570e65ede240ce690ad975b56ac62649387cb5",
+      "source_sha256": "c7b010f251f9420c73280c06fea74c376dc996068ba52ba2dfb97a9b73f9ba22",
       "method": "POST",
       "paths": [
         "/api/registration-review/batches"
@@ -2487,7 +2487,7 @@
         "validate_batch_admission_manifest"
       ],
       "canonical_owner": "ROUTE OWNER ONLY; service authority unproven: copa_telmex_dashboard.py:admit_registration_review_batch",
-      "proposed_tool": "registration_admit_registration_review_batch_post_58a415",
+      "proposed_tool": "registration_admit_registration_review_batch_post_44c798",
       "scope_proposal": "registration:write; never grants business authority",
       "object_parameters": [],
       "business_scope": "current employee + effective faculty + object + organization/legal entity + portfolio/tournament; UNPROVEN",
@@ -2506,11 +2506,11 @@
       "status": "DISABLED; CANONICAL_SCOPE_UNPROVEN; route presence is not adapter or UI parity proof"
     },
     {
-      "id": "1522eb033117",
+      "id": "8a4fa26a3de4",
       "source": "copa_telmex_dashboard.py",
-      "line": 5738,
+      "line": 5804,
       "handler": "create_registration_batch_upload",
-      "source_sha256": "1f62b5aef40464b1861bd6c4a5570e65ede240ce690ad975b56ac62649387cb5",
+      "source_sha256": "c7b010f251f9420c73280c06fea74c376dc996068ba52ba2dfb97a9b73f9ba22",
       "method": "POST",
       "paths": [
         "/api/registration-review/batch-uploads"
@@ -2542,7 +2542,7 @@
         "validate_batch_admission_manifest"
       ],
       "canonical_owner": "ROUTE OWNER ONLY; service authority unproven: copa_telmex_dashboard.py:create_registration_batch_upload",
-      "proposed_tool": "registration_create_registration_batch_upload_post_1522eb",
+      "proposed_tool": "registration_create_registration_batch_upload_post_8a4fa2",
       "scope_proposal": "registration:write; never grants business authority",
       "object_parameters": [],
       "business_scope": "current employee + effective faculty + object + organization/legal entity + portfolio/tournament; UNPROVEN",
@@ -2561,11 +2561,11 @@
       "status": "DISABLED; CANONICAL_SCOPE_UNPROVEN; route presence is not adapter or UI parity proof"
     },
     {
-      "id": "41c8dfeb4b13",
+      "id": "ef5e3f806140",
       "source": "copa_telmex_dashboard.py",
-      "line": 5858,
+      "line": 5924,
       "handler": "registration_batch_upload_status",
-      "source_sha256": "1f62b5aef40464b1861bd6c4a5570e65ede240ce690ad975b56ac62649387cb5",
+      "source_sha256": "c7b010f251f9420c73280c06fea74c376dc996068ba52ba2dfb97a9b73f9ba22",
       "method": "GET",
       "paths": [
         "/api/registration-review/batch-uploads/{upload_id}"
@@ -2593,7 +2593,7 @@
       ],
       "service_candidates": [],
       "canonical_owner": "ROUTE OWNER ONLY; service authority unproven: copa_telmex_dashboard.py:registration_batch_upload_status",
-      "proposed_tool": "registration_registration_batch_upload_status_get_41c8df",
+      "proposed_tool": "registration_registration_batch_upload_status_get_ef5e3f",
       "scope_proposal": "registration:read; never grants business authority",
       "object_parameters": [
         "upload_id"
@@ -2611,11 +2611,11 @@
       "status": "DISABLED; CANONICAL_SCOPE_UNPROVEN; route presence is not adapter or UI parity proof"
     },
     {
-      "id": "2ec88717a23d",
+      "id": "2496a1711338",
       "source": "copa_telmex_dashboard.py",
-      "line": 5873,
+      "line": 5939,
       "handler": "upload_registration_batch_file",
-      "source_sha256": "1f62b5aef40464b1861bd6c4a5570e65ede240ce690ad975b56ac62649387cb5",
+      "source_sha256": "c7b010f251f9420c73280c06fea74c376dc996068ba52ba2dfb97a9b73f9ba22",
       "method": "POST",
       "paths": [
         "/api/registration-review/batch-uploads/{upload_id}/files"
@@ -2645,7 +2645,7 @@
         "session.commit"
       ],
       "canonical_owner": "ROUTE OWNER ONLY; service authority unproven: copa_telmex_dashboard.py:upload_registration_batch_file",
-      "proposed_tool": "registration_upload_registration_batch_file_post_2ec887",
+      "proposed_tool": "registration_upload_registration_batch_file_post_2496a1",
       "scope_proposal": "registration:write; never grants business authority",
       "object_parameters": [
         "upload_id"
@@ -2666,11 +2666,11 @@
       "status": "DISABLED; CANONICAL_SCOPE_UNPROVEN; route presence is not adapter or UI parity proof"
     },
     {
-      "id": "d0df7789c386",
+      "id": "f996e97f67b8",
       "source": "copa_telmex_dashboard.py",
-      "line": 5938,
+      "line": 6004,
       "handler": "admit_next_registration_batch_document",
-      "source_sha256": "1f62b5aef40464b1861bd6c4a5570e65ede240ce690ad975b56ac62649387cb5",
+      "source_sha256": "c7b010f251f9420c73280c06fea74c376dc996068ba52ba2dfb97a9b73f9ba22",
       "method": "POST",
       "paths": [
         "/api/registration-review/batch-uploads/{upload_id}/admit-next"
@@ -2702,7 +2702,7 @@
         "lock_session.commit"
       ],
       "canonical_owner": "ROUTE OWNER ONLY; service authority unproven: copa_telmex_dashboard.py:admit_next_registration_batch_document",
-      "proposed_tool": "registration_admit_next_registration_batch_document_post_d0df77",
+      "proposed_tool": "registration_admit_next_registration_batch_document_post_f996e9",
       "scope_proposal": "registration:write; never grants business authority",
       "object_parameters": [
         "upload_id"
@@ -2723,11 +2723,11 @@
       "status": "DISABLED; CANONICAL_SCOPE_UNPROVEN; route presence is not adapter or UI parity proof"
     },
     {
-      "id": "f0b0e84998cd",
+      "id": "ad934af46d72",
       "source": "copa_telmex_dashboard.py",
-      "line": 6082,
+      "line": 6148,
       "handler": "cancel_registration_batch_upload",
-      "source_sha256": "1f62b5aef40464b1861bd6c4a5570e65ede240ce690ad975b56ac62649387cb5",
+      "source_sha256": "c7b010f251f9420c73280c06fea74c376dc996068ba52ba2dfb97a9b73f9ba22",
       "method": "DELETE",
       "paths": [
         "/api/registration-review/batch-uploads/{upload_id}"
@@ -2757,7 +2757,7 @@
         "session.commit"
       ],
       "canonical_owner": "ROUTE OWNER ONLY; service authority unproven: copa_telmex_dashboard.py:cancel_registration_batch_upload",
-      "proposed_tool": "registration_cancel_registration_batch_upload_delete_f0b0e8",
+      "proposed_tool": "registration_cancel_registration_batch_upload_delete_ad934a",
       "scope_proposal": "registration:write; never grants business authority",
       "object_parameters": [
         "upload_id"
@@ -2778,11 +2778,11 @@
       "status": "DISABLED; CANONICAL_SCOPE_UNPROVEN; route presence is not adapter or UI parity proof"
     },
     {
-      "id": "8440413198bd",
+      "id": "8836cc68b3f1",
       "source": "copa_telmex_dashboard.py",
-      "line": 6118,
+      "line": 6184,
       "handler": "get_registration_review_session_payload",
-      "source_sha256": "1f62b5aef40464b1861bd6c4a5570e65ede240ce690ad975b56ac62649387cb5",
+      "source_sha256": "c7b010f251f9420c73280c06fea74c376dc996068ba52ba2dfb97a9b73f9ba22",
       "method": "GET",
       "paths": [
         "/api/registration-review/{session_id}"
@@ -2813,7 +2813,7 @@
         "_build_review_validation"
       ],
       "canonical_owner": "ROUTE OWNER ONLY; service authority unproven: copa_telmex_dashboard.py:get_registration_review_session_payload",
-      "proposed_tool": "registration_get_registration_review_session_payload_get_844041",
+      "proposed_tool": "registration_get_registration_review_session_payload_get_8836cc",
       "scope_proposal": "registration:read; never grants business authority",
       "object_parameters": [
         "session_id"
@@ -2831,11 +2831,11 @@
       "status": "DISABLED; CANONICAL_SCOPE_UNPROVEN; route presence is not adapter or UI parity proof"
     },
     {
-      "id": "dc1ffdca650f",
+      "id": "4534b7d539d0",
       "source": "copa_telmex_dashboard.py",
-      "line": 6172,
+      "line": 6238,
       "handler": "view_registration_review_session",
-      "source_sha256": "1f62b5aef40464b1861bd6c4a5570e65ede240ce690ad975b56ac62649387cb5",
+      "source_sha256": "c7b010f251f9420c73280c06fea74c376dc996068ba52ba2dfb97a9b73f9ba22",
       "method": "GET",
       "paths": [
         "/registration-review/{session_id}"
@@ -2870,7 +2870,7 @@
         "build_canonical_review_view"
       ],
       "canonical_owner": "ROUTE OWNER ONLY; service authority unproven: copa_telmex_dashboard.py:view_registration_review_session",
-      "proposed_tool": "registration_view_registration_review_session_get_dc1ffd",
+      "proposed_tool": "registration_view_registration_review_session_get_4534b7",
       "scope_proposal": "registration:read; never grants business authority",
       "object_parameters": [
         "session_id"
@@ -2888,11 +2888,11 @@
       "status": "DISABLED; CANONICAL_SCOPE_UNPROVEN; route presence is not adapter or UI parity proof"
     },
     {
-      "id": "5c3c7cb927ea",
+      "id": "6b439a11d043",
       "source": "copa_telmex_dashboard.py",
-      "line": 6318,
+      "line": 6384,
       "handler": "edit_registration_review_session",
-      "source_sha256": "1f62b5aef40464b1861bd6c4a5570e65ede240ce690ad975b56ac62649387cb5",
+      "source_sha256": "c7b010f251f9420c73280c06fea74c376dc996068ba52ba2dfb97a9b73f9ba22",
       "method": "POST",
       "paths": [
         "/api/registration-review/{session_id}/edit"
@@ -2941,7 +2941,7 @@
         "session.commit"
       ],
       "canonical_owner": "ROUTE OWNER ONLY; service authority unproven: copa_telmex_dashboard.py:edit_registration_review_session",
-      "proposed_tool": "registration_edit_registration_review_session_post_5c3c7c",
+      "proposed_tool": "registration_edit_registration_review_session_post_6b439a",
       "scope_proposal": "registration:write; never grants business authority",
       "object_parameters": [
         "session_id"
@@ -2962,11 +2962,11 @@
       "status": "DISABLED; CANONICAL_SCOPE_UNPROVEN; route presence is not adapter or UI parity proof"
     },
     {
-      "id": "7c1e58358a83",
+      "id": "08dc0096af96",
       "source": "copa_telmex_dashboard.py",
-      "line": 6745,
+      "line": 6811,
       "handler": "adopt_canonical_review_fields",
-      "source_sha256": "1f62b5aef40464b1861bd6c4a5570e65ede240ce690ad975b56ac62649387cb5",
+      "source_sha256": "c7b010f251f9420c73280c06fea74c376dc996068ba52ba2dfb97a9b73f9ba22",
       "method": "POST",
       "paths": [
         "/api/registration-review/{session_id}/canonical-adopt"
@@ -2994,7 +2994,7 @@
       ],
       "service_candidates": [],
       "canonical_owner": "ROUTE OWNER ONLY; service authority unproven: copa_telmex_dashboard.py:adopt_canonical_review_fields",
-      "proposed_tool": "registration_adopt_canonical_review_fields_post_7c1e58",
+      "proposed_tool": "registration_adopt_canonical_review_fields_post_08dc00",
       "scope_proposal": "registration:write; never grants business authority",
       "object_parameters": [
         "session_id"
@@ -3015,11 +3015,11 @@
       "status": "DISABLED; CANONICAL_SCOPE_UNPROVEN; route presence is not adapter or UI parity proof"
     },
     {
-      "id": "aa9700e4133e",
+      "id": "a035432f0732",
       "source": "copa_telmex_dashboard.py",
-      "line": 6758,
+      "line": 6824,
       "handler": "reject_registration_review_session",
-      "source_sha256": "1f62b5aef40464b1861bd6c4a5570e65ede240ce690ad975b56ac62649387cb5",
+      "source_sha256": "c7b010f251f9420c73280c06fea74c376dc996068ba52ba2dfb97a9b73f9ba22",
       "method": "POST",
       "paths": [
         "/api/registration-review/{session_id}/reject"
@@ -3050,7 +3050,7 @@
         "session.commit"
       ],
       "canonical_owner": "ROUTE OWNER ONLY; service authority unproven: copa_telmex_dashboard.py:reject_registration_review_session",
-      "proposed_tool": "registration_reject_registration_review_session_post_aa9700",
+      "proposed_tool": "registration_reject_registration_review_session_post_a03543",
       "scope_proposal": "registration:write; never grants business authority",
       "object_parameters": [
         "session_id"
@@ -3071,11 +3071,11 @@
       "status": "DISABLED; CANONICAL_SCOPE_UNPROVEN; route presence is not adapter or UI parity proof"
     },
     {
-      "id": "b4a3f0697f0b",
+      "id": "fb19e1c0e9cb",
       "source": "copa_telmex_dashboard.py",
-      "line": 6837,
+      "line": 6903,
       "handler": "reprocess_registration_review_session",
-      "source_sha256": "1f62b5aef40464b1861bd6c4a5570e65ede240ce690ad975b56ac62649387cb5",
+      "source_sha256": "c7b010f251f9420c73280c06fea74c376dc996068ba52ba2dfb97a9b73f9ba22",
       "method": "POST",
       "paths": [
         "/api/registration-review/{session_id}/reprocess"
@@ -3112,7 +3112,7 @@
         "session.commit"
       ],
       "canonical_owner": "ROUTE OWNER ONLY; service authority unproven: copa_telmex_dashboard.py:reprocess_registration_review_session",
-      "proposed_tool": "registration_reprocess_registration_review_session_post_b4a3f0",
+      "proposed_tool": "registration_reprocess_registration_review_session_post_fb19e1",
       "scope_proposal": "registration:write; never grants business authority",
       "object_parameters": [
         "session_id"
@@ -3133,11 +3133,11 @@
       "status": "DISABLED; CANONICAL_SCOPE_UNPROVEN; route presence is not adapter or UI parity proof"
     },
     {
-      "id": "4894697da315",
+      "id": "3c9965f13599",
       "source": "copa_telmex_dashboard.py",
-      "line": 7176,
+      "line": 7242,
       "handler": "append_assets_to_registration_review_session",
-      "source_sha256": "1f62b5aef40464b1861bd6c4a5570e65ede240ce690ad975b56ac62649387cb5",
+      "source_sha256": "c7b010f251f9420c73280c06fea74c376dc996068ba52ba2dfb97a9b73f9ba22",
       "method": "POST",
       "paths": [
         "/api/registration-review/{session_id}/assets"
@@ -3172,7 +3172,7 @@
         "session.commit"
       ],
       "canonical_owner": "ROUTE OWNER ONLY; service authority unproven: copa_telmex_dashboard.py:append_assets_to_registration_review_session",
-      "proposed_tool": "registration_append_assets_to_registration_review_sessio_489469",
+      "proposed_tool": "registration_append_assets_to_registration_review_sessio_3c9965",
       "scope_proposal": "registration:write; never grants business authority",
       "object_parameters": [
         "session_id"
@@ -3193,11 +3193,11 @@
       "status": "DISABLED; CANONICAL_SCOPE_UNPROVEN; route presence is not adapter or UI parity proof"
     },
     {
-      "id": "68ad692a877f",
+      "id": "cd7220fc0d40",
       "source": "copa_telmex_dashboard.py",
-      "line": 7533,
+      "line": 7599,
       "handler": "commit_registration_review_session",
-      "source_sha256": "1f62b5aef40464b1861bd6c4a5570e65ede240ce690ad975b56ac62649387cb5",
+      "source_sha256": "c7b010f251f9420c73280c06fea74c376dc996068ba52ba2dfb97a9b73f9ba22",
       "method": "POST",
       "paths": [
         "/api/registration-review/{session_id}/commit"
@@ -3240,7 +3240,7 @@
         "session.commit"
       ],
       "canonical_owner": "ROUTE OWNER ONLY; service authority unproven: copa_telmex_dashboard.py:commit_registration_review_session",
-      "proposed_tool": "registration_commit_registration_review_session_post_68ad69",
+      "proposed_tool": "registration_commit_registration_review_session_post_cd7220",
       "scope_proposal": "registration:write; never grants business authority",
       "object_parameters": [
         "session_id"
@@ -3261,11 +3261,11 @@
       "status": "DISABLED; CANONICAL_SCOPE_UNPROVEN; route presence is not adapter or UI parity proof"
     },
     {
-      "id": "19a381965c12",
+      "id": "8da5c6b2c300",
       "source": "copa_telmex_dashboard.py",
-      "line": 8090,
+      "line": 8156,
       "handler": "edit_team",
-      "source_sha256": "1f62b5aef40464b1861bd6c4a5570e65ede240ce690ad975b56ac62649387cb5",
+      "source_sha256": "c7b010f251f9420c73280c06fea74c376dc996068ba52ba2dfb97a9b73f9ba22",
       "method": "POST",
       "paths": [
         "/api/team/{team_id}/edit"
@@ -3293,7 +3293,7 @@
       ],
       "service_candidates": [],
       "canonical_owner": "ROUTE OWNER ONLY; service authority unproven: copa_telmex_dashboard.py:edit_team",
-      "proposed_tool": "registration_edit_team_post_19a381",
+      "proposed_tool": "registration_edit_team_post_8da5c6",
       "scope_proposal": "registration:write; never grants business authority",
       "object_parameters": [
         "team_id"
@@ -3314,11 +3314,11 @@
       "status": "DISABLED; CANONICAL_SCOPE_UNPROVEN; route presence is not adapter or UI parity proof"
     },
     {
-      "id": "0e1d9e884923",
+      "id": "25e4597317ab",
       "source": "copa_telmex_dashboard.py",
-      "line": 8137,
+      "line": 8203,
       "handler": "edit_player",
-      "source_sha256": "1f62b5aef40464b1861bd6c4a5570e65ede240ce690ad975b56ac62649387cb5",
+      "source_sha256": "c7b010f251f9420c73280c06fea74c376dc996068ba52ba2dfb97a9b73f9ba22",
       "method": "POST",
       "paths": [
         "/api/player/{player_id}/edit"
@@ -3346,7 +3346,7 @@
       ],
       "service_candidates": [],
       "canonical_owner": "ROUTE OWNER ONLY; service authority unproven: copa_telmex_dashboard.py:edit_player",
-      "proposed_tool": "registration_edit_player_post_0e1d9e",
+      "proposed_tool": "registration_edit_player_post_25e459",
       "scope_proposal": "registration:write; never grants business authority",
       "object_parameters": [
         "player_id"
@@ -3367,11 +3367,11 @@
       "status": "DISABLED; CANONICAL_SCOPE_UNPROVEN; route presence is not adapter or UI parity proof"
     },
     {
-      "id": "631efbe2a56c",
+      "id": "51d7de7d9b6c",
       "source": "copa_telmex_dashboard.py",
-      "line": 8197,
+      "line": 8263,
       "handler": "verify_player",
-      "source_sha256": "1f62b5aef40464b1861bd6c4a5570e65ede240ce690ad975b56ac62649387cb5",
+      "source_sha256": "c7b010f251f9420c73280c06fea74c376dc996068ba52ba2dfb97a9b73f9ba22",
       "method": "POST",
       "paths": [
         "/api/player/{player_id}/verify"
@@ -3399,7 +3399,7 @@
       ],
       "service_candidates": [],
       "canonical_owner": "ROUTE OWNER ONLY; service authority unproven: copa_telmex_dashboard.py:verify_player",
-      "proposed_tool": "registration_verify_player_post_631efb",
+      "proposed_tool": "registration_verify_player_post_51d7de",
       "scope_proposal": "registration:write; never grants business authority",
       "object_parameters": [
         "player_id"
@@ -3420,11 +3420,11 @@
       "status": "DISABLED; CANONICAL_SCOPE_UNPROVEN; route presence is not adapter or UI parity proof"
     },
     {
-      "id": "97d89a851801",
+      "id": "d1ca2eb047a7",
       "source": "copa_telmex_dashboard.py",
-      "line": 8238,
+      "line": 8304,
       "handler": "delete_player",
-      "source_sha256": "1f62b5aef40464b1861bd6c4a5570e65ede240ce690ad975b56ac62649387cb5",
+      "source_sha256": "c7b010f251f9420c73280c06fea74c376dc996068ba52ba2dfb97a9b73f9ba22",
       "method": "DELETE",
       "paths": [
         "/api/player/{player_id}"
@@ -3452,7 +3452,7 @@
       ],
       "service_candidates": [],
       "canonical_owner": "ROUTE OWNER ONLY; service authority unproven: copa_telmex_dashboard.py:delete_player",
-      "proposed_tool": "registration_delete_player_delete_97d89a",
+      "proposed_tool": "registration_delete_player_delete_d1ca2e",
       "scope_proposal": "registration:write; never grants business authority",
       "object_parameters": [
         "player_id"
@@ -3473,11 +3473,11 @@
       "status": "DISABLED; CANONICAL_SCOPE_UNPROVEN; route presence is not adapter or UI parity proof"
     },
     {
-      "id": "d3b90a6badb7",
+      "id": "43589e27008a",
       "source": "copa_telmex_dashboard.py",
-      "line": 8250,
+      "line": 8316,
       "handler": "delete_team",
-      "source_sha256": "1f62b5aef40464b1861bd6c4a5570e65ede240ce690ad975b56ac62649387cb5",
+      "source_sha256": "c7b010f251f9420c73280c06fea74c376dc996068ba52ba2dfb97a9b73f9ba22",
       "method": "DELETE",
       "paths": [
         "/api/team/{team_id}"
@@ -3505,7 +3505,7 @@
       ],
       "service_candidates": [],
       "canonical_owner": "ROUTE OWNER ONLY; service authority unproven: copa_telmex_dashboard.py:delete_team",
-      "proposed_tool": "registration_delete_team_delete_d3b90a",
+      "proposed_tool": "registration_delete_team_delete_43589e",
       "scope_proposal": "registration:write; never grants business authority",
       "object_parameters": [
         "team_id"
@@ -3526,11 +3526,11 @@
       "status": "DISABLED; CANONICAL_SCOPE_UNPROVEN; route presence is not adapter or UI parity proof"
     },
     {
-      "id": "898fecca4251",
+      "id": "442a8ebd0028",
       "source": "copa_telmex_dashboard.py",
-      "line": 8292,
+      "line": 8358,
       "handler": "serve_batch_review_asset",
-      "source_sha256": "1f62b5aef40464b1861bd6c4a5570e65ede240ce690ad975b56ac62649387cb5",
+      "source_sha256": "c7b010f251f9420c73280c06fea74c376dc996068ba52ba2dfb97a9b73f9ba22",
       "method": "GET",
       "paths": [
         "/api/registration-review-batches/sessions/{session_id}/assets/{asset_id}"
@@ -3558,7 +3558,7 @@
       ],
       "service_candidates": [],
       "canonical_owner": "ROUTE OWNER ONLY; service authority unproven: copa_telmex_dashboard.py:serve_batch_review_asset",
-      "proposed_tool": "registration_serve_batch_review_asset_get_898fec",
+      "proposed_tool": "registration_serve_batch_review_asset_get_442a8e",
       "scope_proposal": "registration:read; never grants business authority",
       "object_parameters": [
         "session_id",
@@ -3664,11 +3664,11 @@
       "status": "DISABLED; CANONICAL_SCOPE_UNPROVEN; route presence is not adapter or UI parity proof"
     },
     {
-      "id": "fb117211c6c7",
+      "id": "cdccd1dee98c",
       "source": "src/devnous/copa_telmex/staff_batch_issuer_channel.py",
-      "line": 161,
+      "line": 172,
       "handler": "invoke",
-      "source_sha256": "3507639b715d27e70bf2fcb49d34481acd147871435f7fce4ab56ae49bc49e1c",
+      "source_sha256": "e8a52f47052bfe569930e3b78c1f5c8ff92830cf20ac97add9fbe2deb9c6aa95",
       "method": "POST",
       "paths": [],
       "declared_path": "DYNAMIC:PREFIX + '{operation}'",
@@ -3688,7 +3688,7 @@
       ],
       "service_candidates": [],
       "canonical_owner": "ROUTE OWNER ONLY; service authority unproven: src/devnous/copa_telmex/staff_batch_issuer_channel.py:invoke",
-      "proposed_tool": "documents_and_other_invoke_post_fb1172",
+      "proposed_tool": "documents_and_other_invoke_post_cdccd1",
       "scope_proposal": "documents_and_other:write; never grants business authority",
       "object_parameters": [
         "operation"
@@ -3709,11 +3709,11 @@
       "status": "DISABLED; CANONICAL_SCOPE_UNPROVEN; route presence is not adapter or UI parity proof"
     },
     {
-      "id": "f53a5212285c",
+      "id": "313c57ebee6f",
       "source": "src/devnous/copa_telmex/staff_batch_operations_channel.py",
-      "line": 276,
+      "line": 280,
       "handler": "execute",
-      "source_sha256": "20772a1040f82e9599324e2e8316aa4afba59fdb61de07f4e4025135de630835",
+      "source_sha256": "43575f334c3feb5e20dd757b1efe7ddefbff04491a37a5a48d2de4414dd73d25",
       "method": "POST",
       "paths": [],
       "declared_path": "DYNAMIC:PREFIX + '{operation}'",
@@ -3735,7 +3735,7 @@
         "getattr(service, operation)"
       ],
       "canonical_owner": "ROUTE OWNER ONLY; service authority unproven: src/devnous/copa_telmex/staff_batch_operations_channel.py:execute",
-      "proposed_tool": "documents_and_other_execute_post_f53a52",
+      "proposed_tool": "documents_and_other_execute_post_313c57",
       "scope_proposal": "documents_and_other:write; never grants business authority",
       "object_parameters": [
         "operation"
@@ -3756,11 +3756,188 @@
       "status": "DISABLED; CANONICAL_SCOPE_UNPROVEN; route presence is not adapter or UI parity proof"
     },
     {
-      "id": "672fc901fa69",
+      "id": "cf00de5740b7",
       "source": "src/devnous/copa_telmex/staff_batch_routes.py",
-      "line": 333,
+      "line": 343,
+      "handler": "operational_status",
+      "source_sha256": "495f2a727ec29b95fca453f65ea397ae9ab22e9c58019efea3b93a86c5fc032b",
+      "method": "GET",
+      "paths": [],
+      "declared_path": "DYNAMIC:operational",
+      "declared_methods": [
+        "GET"
+      ],
+      "router": "app",
+      "mount_chain": [],
+      "guard_definitions": [],
+      "profile_symbols": [],
+      "default_profile_candidates": [],
+      "profile_mapping_status": "UNPROVEN: guards/dependencies are evidence, not a complete effective-role matrix",
+      "family": "documents_and_other",
+      "mount_evidence": "secondary_or_unproven_mount",
+      "profile_evidence": [
+        "NO_LOCAL_GUARD_FOUND; inherited/middleware review required"
+      ],
+      "service_candidates": [],
+      "canonical_owner": "ROUTE OWNER ONLY; service authority unproven: src/devnous/copa_telmex/staff_batch_routes.py:operational_status",
+      "proposed_tool": "documents_and_other_operational_status_get_cf00de",
+      "scope_proposal": "documents_and_other:read; never grants business authority",
+      "object_parameters": [
+        "run_id"
+      ],
+      "business_scope": "current employee + effective faculty + object + organization/legal entity + portfolio/tournament; UNPROVEN",
+      "effect": "read_candidate; side effects NOT verified",
+      "confirmation": "none only after read-purity proof",
+      "evidence_idempotency": "scoped source IDs/version and redacted durable receipt; writes need canonical transactional dedup + postcondition",
+      "tests_required": [
+        "role/object/company deny",
+        "revoked/expired",
+        "isolation",
+        "read purity"
+      ],
+      "status": "DISABLED; CANONICAL_SCOPE_UNPROVEN; route presence is not adapter or UI parity proof"
+    },
+    {
+      "id": "a1f5b0cea60d",
+      "source": "src/devnous/copa_telmex/staff_batch_routes.py",
+      "line": 348,
+      "handler": "operational_challenge",
+      "source_sha256": "495f2a727ec29b95fca453f65ea397ae9ab22e9c58019efea3b93a86c5fc032b",
+      "method": "POST",
+      "paths": [],
+      "declared_path": "DYNAMIC:operational + '/challenge'",
+      "declared_methods": [
+        "POST"
+      ],
+      "router": "app",
+      "mount_chain": [],
+      "guard_definitions": [],
+      "profile_symbols": [],
+      "default_profile_candidates": [],
+      "profile_mapping_status": "UNPROVEN: guards/dependencies are evidence, not a complete effective-role matrix",
+      "family": "documents_and_other",
+      "mount_evidence": "secondary_or_unproven_mount",
+      "profile_evidence": [
+        "NO_LOCAL_GUARD_FOUND; inherited/middleware review required"
+      ],
+      "service_candidates": [],
+      "canonical_owner": "ROUTE OWNER ONLY; service authority unproven: src/devnous/copa_telmex/staff_batch_routes.py:operational_challenge",
+      "proposed_tool": "documents_and_other_operational_challenge_post_a1f5b0",
+      "scope_proposal": "documents_and_other:write; never grants business authority",
+      "object_parameters": [
+        "run_id"
+      ],
+      "business_scope": "current employee + effective faculty + object + organization/legal entity + portfolio/tournament; UNPROVEN",
+      "effect": "write_or_effect_candidate",
+      "confirmation": "trusted human approval of exact draft/version/amount/currency/destination/digest; recheck at commit",
+      "evidence_idempotency": "scoped source IDs/version and redacted durable receipt; writes need canonical transactional dedup + postcondition",
+      "tests_required": [
+        "role/object/company deny",
+        "revoked/expired",
+        "isolation",
+        "read purity",
+        "exact confirmation/version",
+        "retry/crash/no duplicates",
+        "verified receipt"
+      ],
+      "status": "DISABLED; CANONICAL_SCOPE_UNPROVEN; route presence is not adapter or UI parity proof"
+    },
+    {
+      "id": "41bf239e1653",
+      "source": "src/devnous/copa_telmex/staff_batch_routes.py",
+      "line": 358,
+      "handler": "operational_assertion",
+      "source_sha256": "495f2a727ec29b95fca453f65ea397ae9ab22e9c58019efea3b93a86c5fc032b",
+      "method": "POST",
+      "paths": [],
+      "declared_path": "DYNAMIC:operational + '/assertion'",
+      "declared_methods": [
+        "POST"
+      ],
+      "router": "app",
+      "mount_chain": [],
+      "guard_definitions": [],
+      "profile_symbols": [],
+      "default_profile_candidates": [],
+      "profile_mapping_status": "UNPROVEN: guards/dependencies are evidence, not a complete effective-role matrix",
+      "family": "documents_and_other",
+      "mount_evidence": "secondary_or_unproven_mount",
+      "profile_evidence": [
+        "NO_LOCAL_GUARD_FOUND; inherited/middleware review required"
+      ],
+      "service_candidates": [],
+      "canonical_owner": "ROUTE OWNER ONLY; service authority unproven: src/devnous/copa_telmex/staff_batch_routes.py:operational_assertion",
+      "proposed_tool": "documents_and_other_operational_assertion_post_41bf23",
+      "scope_proposal": "documents_and_other:write; never grants business authority",
+      "object_parameters": [
+        "run_id"
+      ],
+      "business_scope": "current employee + effective faculty + object + organization/legal entity + portfolio/tournament; UNPROVEN",
+      "effect": "write_or_effect_candidate",
+      "confirmation": "trusted human approval of exact draft/version/amount/currency/destination/digest; recheck at commit",
+      "evidence_idempotency": "scoped source IDs/version and redacted durable receipt; writes need canonical transactional dedup + postcondition",
+      "tests_required": [
+        "role/object/company deny",
+        "revoked/expired",
+        "isolation",
+        "read purity",
+        "exact confirmation/version",
+        "retry/crash/no duplicates",
+        "verified receipt"
+      ],
+      "status": "DISABLED; CANONICAL_SCOPE_UNPROVEN; route presence is not adapter or UI parity proof"
+    },
+    {
+      "id": "81b1704a7300",
+      "source": "src/devnous/copa_telmex/staff_batch_routes.py",
+      "line": 368,
+      "handler": "operational_revoke",
+      "source_sha256": "495f2a727ec29b95fca453f65ea397ae9ab22e9c58019efea3b93a86c5fc032b",
+      "method": "POST",
+      "paths": [],
+      "declared_path": "DYNAMIC:operational + '/revoke'",
+      "declared_methods": [
+        "POST"
+      ],
+      "router": "app",
+      "mount_chain": [],
+      "guard_definitions": [],
+      "profile_symbols": [],
+      "default_profile_candidates": [],
+      "profile_mapping_status": "UNPROVEN: guards/dependencies are evidence, not a complete effective-role matrix",
+      "family": "documents_and_other",
+      "mount_evidence": "secondary_or_unproven_mount",
+      "profile_evidence": [
+        "NO_LOCAL_GUARD_FOUND; inherited/middleware review required"
+      ],
+      "service_candidates": [],
+      "canonical_owner": "ROUTE OWNER ONLY; service authority unproven: src/devnous/copa_telmex/staff_batch_routes.py:operational_revoke",
+      "proposed_tool": "documents_and_other_operational_revoke_post_81b170",
+      "scope_proposal": "documents_and_other:write; never grants business authority",
+      "object_parameters": [
+        "run_id"
+      ],
+      "business_scope": "current employee + effective faculty + object + organization/legal entity + portfolio/tournament; UNPROVEN",
+      "effect": "write_or_effect_candidate",
+      "confirmation": "trusted human approval of exact draft/version/amount/currency/destination/digest; recheck at commit",
+      "evidence_idempotency": "scoped source IDs/version and redacted durable receipt; writes need canonical transactional dedup + postcondition",
+      "tests_required": [
+        "role/object/company deny",
+        "revoked/expired",
+        "isolation",
+        "read purity",
+        "exact confirmation/version",
+        "retry/crash/no duplicates",
+        "verified receipt"
+      ],
+      "status": "DISABLED; CANONICAL_SCOPE_UNPROVEN; route presence is not adapter or UI parity proof"
+    },
+    {
+      "id": "83fd78aa83e6",
+      "source": "src/devnous/copa_telmex/staff_batch_routes.py",
+      "line": 375,
       "handler": "catalog",
-      "source_sha256": "3528c507299db47cb213918c2e006c2bf1a0236e9ba002943b0867b8ae63275b",
+      "source_sha256": "495f2a727ec29b95fca453f65ea397ae9ab22e9c58019efea3b93a86c5fc032b",
       "method": "GET",
       "paths": [],
       "declared_path": "DYNAMIC:prefix + '/catalog'",
@@ -3780,7 +3957,7 @@
       ],
       "service_candidates": [],
       "canonical_owner": "ROUTE OWNER ONLY; service authority unproven: src/devnous/copa_telmex/staff_batch_routes.py:catalog",
-      "proposed_tool": "documents_and_other_catalog_get_672fc9",
+      "proposed_tool": "documents_and_other_catalog_get_83fd78",
       "scope_proposal": "documents_and_other:read; never grants business authority",
       "object_parameters": [],
       "business_scope": "current employee + effective faculty + object + organization/legal entity + portfolio/tournament; UNPROVEN",
@@ -3796,11 +3973,11 @@
       "status": "DISABLED; CANONICAL_SCOPE_UNPROVEN; route presence is not adapter or UI parity proof"
     },
     {
-      "id": "328d131f24f4",
+      "id": "8dd5a559d911",
       "source": "src/devnous/copa_telmex/staff_batch_routes.py",
-      "line": 339,
+      "line": 381,
       "handler": "view",
-      "source_sha256": "3528c507299db47cb213918c2e006c2bf1a0236e9ba002943b0867b8ae63275b",
+      "source_sha256": "495f2a727ec29b95fca453f65ea397ae9ab22e9c58019efea3b93a86c5fc032b",
       "method": "GET",
       "paths": [],
       "declared_path": "DYNAMIC:prefix + '/runs/{run_id}'",
@@ -3820,7 +3997,7 @@
       ],
       "service_candidates": [],
       "canonical_owner": "ROUTE OWNER ONLY; service authority unproven: src/devnous/copa_telmex/staff_batch_routes.py:view",
-      "proposed_tool": "documents_and_other_view_get_328d13",
+      "proposed_tool": "documents_and_other_view_get_8dd5a5",
       "scope_proposal": "documents_and_other:read; never grants business authority",
       "object_parameters": [
         "run_id",
@@ -3840,11 +4017,11 @@
       "status": "DISABLED; CANONICAL_SCOPE_UNPROVEN; route presence is not adapter or UI parity proof"
     },
     {
-      "id": "6aba253615eb",
+      "id": "a841d185c250",
       "source": "src/devnous/copa_telmex/staff_batch_routes.py",
-      "line": 346,
+      "line": 388,
       "handler": "create_run",
-      "source_sha256": "3528c507299db47cb213918c2e006c2bf1a0236e9ba002943b0867b8ae63275b",
+      "source_sha256": "495f2a727ec29b95fca453f65ea397ae9ab22e9c58019efea3b93a86c5fc032b",
       "method": "POST",
       "paths": [],
       "declared_path": "DYNAMIC:prefix + '/runs'",
@@ -3864,7 +4041,7 @@
       ],
       "service_candidates": [],
       "canonical_owner": "ROUTE OWNER ONLY; service authority unproven: src/devnous/copa_telmex/staff_batch_routes.py:create_run",
-      "proposed_tool": "documents_and_other_create_run_post_6aba25",
+      "proposed_tool": "documents_and_other_create_run_post_a841d1",
       "scope_proposal": "documents_and_other:write; never grants business authority",
       "object_parameters": [],
       "business_scope": "current employee + effective faculty + object + organization/legal entity + portfolio/tournament; UNPROVEN",
@@ -3883,11 +4060,11 @@
       "status": "DISABLED; CANONICAL_SCOPE_UNPROVEN; route presence is not adapter or UI parity proof"
     },
     {
-      "id": "a544d2c99c80",
+      "id": "567332faf7fc",
       "source": "src/devnous/copa_telmex/staff_batch_routes.py",
-      "line": 362,
+      "line": 404,
       "handler": "sample",
-      "source_sha256": "3528c507299db47cb213918c2e006c2bf1a0236e9ba002943b0867b8ae63275b",
+      "source_sha256": "495f2a727ec29b95fca453f65ea397ae9ab22e9c58019efea3b93a86c5fc032b",
       "method": "POST",
       "paths": [],
       "declared_path": "DYNAMIC:prefix + '/runs/{run_id}/sample'",
@@ -3907,7 +4084,7 @@
       ],
       "service_candidates": [],
       "canonical_owner": "ROUTE OWNER ONLY; service authority unproven: src/devnous/copa_telmex/staff_batch_routes.py:sample",
-      "proposed_tool": "documents_and_other_sample_post_a544d2",
+      "proposed_tool": "documents_and_other_sample_post_567332",
       "scope_proposal": "documents_and_other:write; never grants business authority",
       "object_parameters": [
         "run_id"
@@ -3928,11 +4105,11 @@
       "status": "DISABLED; CANONICAL_SCOPE_UNPROVEN; route presence is not adapter or UI parity proof"
     },
     {
-      "id": "151d14377245",
+      "id": "4cee10aba1a2",
       "source": "src/devnous/copa_telmex/staff_batch_routes.py",
-      "line": 404,
+      "line": 446,
       "handler": "prepare",
-      "source_sha256": "3528c507299db47cb213918c2e006c2bf1a0236e9ba002943b0867b8ae63275b",
+      "source_sha256": "495f2a727ec29b95fca453f65ea397ae9ab22e9c58019efea3b93a86c5fc032b",
       "method": "POST",
       "paths": [],
       "declared_path": "DYNAMIC:prefix + '/runs/{run_id}/prepare'",
@@ -3952,7 +4129,7 @@
       ],
       "service_candidates": [],
       "canonical_owner": "ROUTE OWNER ONLY; service authority unproven: src/devnous/copa_telmex/staff_batch_routes.py:prepare",
-      "proposed_tool": "documents_and_other_prepare_post_151d14",
+      "proposed_tool": "documents_and_other_prepare_post_4cee10",
       "scope_proposal": "documents_and_other:write; never grants business authority",
       "object_parameters": [
         "run_id"
@@ -3973,11 +4150,11 @@
       "status": "DISABLED; CANONICAL_SCOPE_UNPROVEN; route presence is not adapter or UI parity proof"
     },
     {
-      "id": "3bc35ee7fa4f",
+      "id": "691fd51d8fde",
       "source": "src/devnous/copa_telmex/staff_batch_routes.py",
-      "line": 416,
+      "line": 458,
       "handler": "challenge",
-      "source_sha256": "3528c507299db47cb213918c2e006c2bf1a0236e9ba002943b0867b8ae63275b",
+      "source_sha256": "495f2a727ec29b95fca453f65ea397ae9ab22e9c58019efea3b93a86c5fc032b",
       "method": "POST",
       "paths": [],
       "declared_path": "DYNAMIC:prefix + '/blocks/{block_id}/challenge'",
@@ -3997,7 +4174,7 @@
       ],
       "service_candidates": [],
       "canonical_owner": "ROUTE OWNER ONLY; service authority unproven: src/devnous/copa_telmex/staff_batch_routes.py:challenge",
-      "proposed_tool": "documents_and_other_challenge_post_3bc35e",
+      "proposed_tool": "documents_and_other_challenge_post_691fd5",
       "scope_proposal": "documents_and_other:write; never grants business authority",
       "object_parameters": [
         "block_id"
@@ -4018,11 +4195,11 @@
       "status": "DISABLED; CANONICAL_SCOPE_UNPROVEN; route presence is not adapter or UI parity proof"
     },
     {
-      "id": "ae7ad6fca453",
+      "id": "478ba77affe5",
       "source": "src/devnous/copa_telmex/staff_batch_routes.py",
-      "line": 432,
+      "line": 474,
       "handler": "assertion",
-      "source_sha256": "3528c507299db47cb213918c2e006c2bf1a0236e9ba002943b0867b8ae63275b",
+      "source_sha256": "495f2a727ec29b95fca453f65ea397ae9ab22e9c58019efea3b93a86c5fc032b",
       "method": "POST",
       "paths": [],
       "declared_path": "DYNAMIC:prefix + '/blocks/{block_id}/assertion'",
@@ -4042,7 +4219,7 @@
       ],
       "service_candidates": [],
       "canonical_owner": "ROUTE OWNER ONLY; service authority unproven: src/devnous/copa_telmex/staff_batch_routes.py:assertion",
-      "proposed_tool": "documents_and_other_assertion_post_ae7ad6",
+      "proposed_tool": "documents_and_other_assertion_post_478ba7",
       "scope_proposal": "documents_and_other:write; never grants business authority",
       "object_parameters": [
         "block_id"
@@ -4063,11 +4240,11 @@
       "status": "DISABLED; CANONICAL_SCOPE_UNPROVEN; route presence is not adapter or UI parity proof"
     },
     {
-      "id": "cf8e2f7dd6d9",
+      "id": "6b26b6de6d08",
       "source": "src/devnous/copa_telmex/staff_batch_routes.py",
-      "line": 470,
+      "line": 512,
       "handler": "attempt",
-      "source_sha256": "3528c507299db47cb213918c2e006c2bf1a0236e9ba002943b0867b8ae63275b",
+      "source_sha256": "495f2a727ec29b95fca453f65ea397ae9ab22e9c58019efea3b93a86c5fc032b",
       "method": "GET",
       "paths": [],
       "declared_path": "DYNAMIC:prefix + '/blocks/{block_id}/attempts/{attempt_id}'",
@@ -4087,7 +4264,7 @@
       ],
       "service_candidates": [],
       "canonical_owner": "ROUTE OWNER ONLY; service authority unproven: src/devnous/copa_telmex/staff_batch_routes.py:attempt",
-      "proposed_tool": "documents_and_other_attempt_get_cf8e2f",
+      "proposed_tool": "documents_and_other_attempt_get_6b26b6",
       "scope_proposal": "documents_and_other:read; never grants business authority",
       "object_parameters": [
         "block_id",
@@ -4106,11 +4283,11 @@
       "status": "DISABLED; CANONICAL_SCOPE_UNPROVEN; route presence is not adapter or UI parity proof"
     },
     {
-      "id": "81c2279e3592",
+      "id": "c870c6704a43",
       "source": "src/devnous/copa_telmex/staff_batch_routes.py",
-      "line": 487,
+      "line": 529,
       "handler": "member",
-      "source_sha256": "3528c507299db47cb213918c2e006c2bf1a0236e9ba002943b0867b8ae63275b",
+      "source_sha256": "495f2a727ec29b95fca453f65ea397ae9ab22e9c58019efea3b93a86c5fc032b",
       "method": "GET",
       "paths": [],
       "declared_path": "DYNAMIC:prefix + '/runs/{run_id}/members/{member_id}'",
@@ -4130,7 +4307,7 @@
       ],
       "service_candidates": [],
       "canonical_owner": "ROUTE OWNER ONLY; service authority unproven: src/devnous/copa_telmex/staff_batch_routes.py:member",
-      "proposed_tool": "documents_and_other_member_get_81c227",
+      "proposed_tool": "documents_and_other_member_get_c870c6",
       "scope_proposal": "documents_and_other:read; never grants business authority",
       "object_parameters": [
         "run_id",
@@ -4149,11 +4326,11 @@
       "status": "DISABLED; CANONICAL_SCOPE_UNPROVEN; route presence is not adapter or UI parity proof"
     },
     {
-      "id": "c56ce0d04f5f",
+      "id": "8798512b0af8",
       "source": "src/devnous/copa_telmex/staff_batch_routes.py",
-      "line": 503,
+      "line": 545,
       "handler": "corrections",
-      "source_sha256": "3528c507299db47cb213918c2e006c2bf1a0236e9ba002943b0867b8ae63275b",
+      "source_sha256": "495f2a727ec29b95fca453f65ea397ae9ab22e9c58019efea3b93a86c5fc032b",
       "method": "POST",
       "paths": [],
       "declared_path": "DYNAMIC:prefix + '/runs/{run_id}/members/{member_id}/corrections'",
@@ -4175,7 +4352,7 @@
         "validate_edit_value"
       ],
       "canonical_owner": "ROUTE OWNER ONLY; service authority unproven: src/devnous/copa_telmex/staff_batch_routes.py:corrections",
-      "proposed_tool": "documents_and_other_corrections_post_c56ce0",
+      "proposed_tool": "documents_and_other_corrections_post_879851",
       "scope_proposal": "documents_and_other:write; never grants business authority",
       "object_parameters": [
         "run_id",
@@ -4197,11 +4374,11 @@
       "status": "DISABLED; CANONICAL_SCOPE_UNPROVEN; route presence is not adapter or UI parity proof"
     },
     {
-      "id": "d111f94d45ba",
+      "id": "c7514b3079ec",
       "source": "src/devnous/copa_telmex/staff_batch_routes.py",
-      "line": 558,
+      "line": 600,
       "handler": "quality_report",
-      "source_sha256": "3528c507299db47cb213918c2e006c2bf1a0236e9ba002943b0867b8ae63275b",
+      "source_sha256": "495f2a727ec29b95fca453f65ea397ae9ab22e9c58019efea3b93a86c5fc032b",
       "method": "POST",
       "paths": [],
       "declared_path": "DYNAMIC:prefix + '/runs/{run_id}/members/{member_id}/quality-report'",
@@ -4221,7 +4398,7 @@
       ],
       "service_candidates": [],
       "canonical_owner": "ROUTE OWNER ONLY; service authority unproven: src/devnous/copa_telmex/staff_batch_routes.py:quality_report",
-      "proposed_tool": "documents_and_other_quality_report_post_d111f9",
+      "proposed_tool": "documents_and_other_quality_report_post_c7514b",
       "scope_proposal": "documents_and_other:write; never grants business authority",
       "object_parameters": [
         "run_id",
@@ -4243,11 +4420,11 @@
       "status": "DISABLED; CANONICAL_SCOPE_UNPROVEN; route presence is not adapter or UI parity proof"
     },
     {
-      "id": "aae87d68598d",
+      "id": "14276165558e",
       "source": "src/devnous/copa_telmex/staff_batch_routes.py",
-      "line": 589,
+      "line": 631,
       "handler": "source",
-      "source_sha256": "3528c507299db47cb213918c2e006c2bf1a0236e9ba002943b0867b8ae63275b",
+      "source_sha256": "495f2a727ec29b95fca453f65ea397ae9ab22e9c58019efea3b93a86c5fc032b",
       "method": "GET",
       "paths": [],
       "declared_path": "DYNAMIC:prefix + '/runs/{run_id}/sources/{document_id}/pages/{page_index}'",
@@ -4267,7 +4444,7 @@
       ],
       "service_candidates": [],
       "canonical_owner": "ROUTE OWNER ONLY; service authority unproven: src/devnous/copa_telmex/staff_batch_routes.py:source",
-      "proposed_tool": "documents_and_other_source_get_aae87d",
+      "proposed_tool": "documents_and_other_source_get_142761",
       "scope_proposal": "documents_and_other:read; never grants business authority",
       "object_parameters": [
         "run_id",
@@ -4287,11 +4464,53 @@
       "status": "DISABLED; CANONICAL_SCOPE_UNPROVEN; route presence is not adapter or UI parity proof"
     },
     {
-      "id": "6e4164c48a38",
+      "id": "b3b0c31cc53d",
       "source": "src/devnous/copa_telmex/staff_batch_routes.py",
-      "line": 609,
+      "line": 651,
+      "handler": "operational_page",
+      "source_sha256": "495f2a727ec29b95fca453f65ea397ae9ab22e9c58019efea3b93a86c5fc032b",
+      "method": "GET",
+      "paths": [],
+      "declared_path": "/registration-review-batches/operational/{run_id}",
+      "declared_methods": [
+        "GET"
+      ],
+      "router": "app",
+      "mount_chain": [],
+      "guard_definitions": [],
+      "profile_symbols": [],
+      "default_profile_candidates": [],
+      "profile_mapping_status": "UNPROVEN: guards/dependencies are evidence, not a complete effective-role matrix",
+      "family": "registration",
+      "mount_evidence": "secondary_or_unproven_mount",
+      "profile_evidence": [
+        "NO_LOCAL_GUARD_FOUND; inherited/middleware review required"
+      ],
+      "service_candidates": [],
+      "canonical_owner": "ROUTE OWNER ONLY; service authority unproven: src/devnous/copa_telmex/staff_batch_routes.py:operational_page",
+      "proposed_tool": "registration_operational_page_get_b3b0c3",
+      "scope_proposal": "registration:read; never grants business authority",
+      "object_parameters": [
+        "run_id"
+      ],
+      "business_scope": "current employee + effective faculty + object + organization/legal entity + portfolio/tournament; UNPROVEN",
+      "effect": "read_candidate; side effects NOT verified",
+      "confirmation": "none only after read-purity proof",
+      "evidence_idempotency": "scoped source IDs/version and redacted durable receipt; writes need canonical transactional dedup + postcondition",
+      "tests_required": [
+        "role/object/company deny",
+        "revoked/expired",
+        "isolation",
+        "read purity"
+      ],
+      "status": "DISABLED; CANONICAL_SCOPE_UNPROVEN; route presence is not adapter or UI parity proof"
+    },
+    {
+      "id": "85b8c61bd748",
+      "source": "src/devnous/copa_telmex/staff_batch_routes.py",
+      "line": 661,
       "handler": "new_page",
-      "source_sha256": "3528c507299db47cb213918c2e006c2bf1a0236e9ba002943b0867b8ae63275b",
+      "source_sha256": "495f2a727ec29b95fca453f65ea397ae9ab22e9c58019efea3b93a86c5fc032b",
       "method": "GET",
       "paths": [],
       "declared_path": "/registration-review-batches/new",
@@ -4311,7 +4530,7 @@
       ],
       "service_candidates": [],
       "canonical_owner": "ROUTE OWNER ONLY; service authority unproven: src/devnous/copa_telmex/staff_batch_routes.py:new_page",
-      "proposed_tool": "registration_new_page_get_6e4164",
+      "proposed_tool": "registration_new_page_get_85b8c6",
       "scope_proposal": "registration:read; never grants business authority",
       "object_parameters": [],
       "business_scope": "current employee + effective faculty + object + organization/legal entity + portfolio/tournament; UNPROVEN",
@@ -4327,11 +4546,11 @@
       "status": "DISABLED; CANONICAL_SCOPE_UNPROVEN; route presence is not adapter or UI parity proof"
     },
     {
-      "id": "370748ddc419",
+      "id": "5e1e2af915b4",
       "source": "src/devnous/copa_telmex/staff_batch_routes.py",
-      "line": 619,
+      "line": 671,
       "handler": "run_page",
-      "source_sha256": "3528c507299db47cb213918c2e006c2bf1a0236e9ba002943b0867b8ae63275b",
+      "source_sha256": "495f2a727ec29b95fca453f65ea397ae9ab22e9c58019efea3b93a86c5fc032b",
       "method": "GET",
       "paths": [],
       "declared_path": "/registration-review-batches/{run_id}",
@@ -4351,7 +4570,7 @@
       ],
       "service_candidates": [],
       "canonical_owner": "ROUTE OWNER ONLY; service authority unproven: src/devnous/copa_telmex/staff_batch_routes.py:run_page",
-      "proposed_tool": "registration_run_page_get_370748",
+      "proposed_tool": "registration_run_page_get_5e1e2a",
       "scope_proposal": "registration:read; never grants business authority",
       "object_parameters": [
         "run_id"
@@ -4433,7 +4652,7 @@
       "mount_chain": [
         {
           "prefix": "",
-          "evidence": "copa_telmex_dashboard.py:8275",
+          "evidence": "copa_telmex_dashboard.py:8341",
           "status": "registration_function_static; runtime execution unverified"
         }
       ],
@@ -4483,7 +4702,7 @@
       "mount_chain": [
         {
           "prefix": "",
-          "evidence": "copa_telmex_dashboard.py:8275",
+          "evidence": "copa_telmex_dashboard.py:8341",
           "status": "registration_function_static; runtime execution unverified"
         }
       ],
@@ -4534,7 +4753,7 @@
       "mount_chain": [
         {
           "prefix": "",
-          "evidence": "copa_telmex_dashboard.py:8275",
+          "evidence": "copa_telmex_dashboard.py:8341",
           "status": "registration_function_static; runtime execution unverified"
         }
       ],
@@ -4586,7 +4805,7 @@
       "mount_chain": [
         {
           "prefix": "",
-          "evidence": "copa_telmex_dashboard.py:8275",
+          "evidence": "copa_telmex_dashboard.py:8341",
           "status": "registration_function_static; runtime execution unverified"
         }
       ],
@@ -4639,7 +4858,7 @@
       "mount_chain": [
         {
           "prefix": "",
-          "evidence": "copa_telmex_dashboard.py:8275",
+          "evidence": "copa_telmex_dashboard.py:8341",
           "status": "registration_function_static; runtime execution unverified"
         }
       ],
@@ -4692,7 +4911,7 @@
       "mount_chain": [
         {
           "prefix": "",
-          "evidence": "copa_telmex_dashboard.py:8275",
+          "evidence": "copa_telmex_dashboard.py:8341",
           "status": "registration_function_static; runtime execution unverified"
         }
       ],
@@ -4745,7 +4964,7 @@
       "mount_chain": [
         {
           "prefix": "",
-          "evidence": "copa_telmex_dashboard.py:8275",
+          "evidence": "copa_telmex_dashboard.py:8341",
           "status": "registration_function_static; runtime execution unverified"
         }
       ],
@@ -4798,7 +5017,7 @@
       "mount_chain": [
         {
           "prefix": "",
-          "evidence": "copa_telmex_dashboard.py:8275",
+          "evidence": "copa_telmex_dashboard.py:8341",
           "status": "registration_function_static; runtime execution unverified"
         }
       ],
@@ -21815,11 +22034,11 @@
       "status": "DISABLED; CANONICAL_SCOPE_UNPROVEN; route presence is not adapter or UI parity proof"
     },
     {
-      "id": "96b116d3b076",
+      "id": "ce88b65d5af8",
       "source": "src/devnous/gastos/routes/direction_dossier_routes.py",
-      "line": 622,
+      "line": 905,
       "handler": "direction_entry",
-      "source_sha256": "d1c7d9c817c90f1f12e804b0b88a1212b36d0faedf74a3de560ac19e09ccd3f1",
+      "source_sha256": "64ca56946d3d249773ff9c2f22a59282817e4b48ef73512cce776ba5632a5203",
       "method": "GET",
       "paths": [
         "/direccion"
@@ -21847,7 +22066,7 @@
       ],
       "service_candidates": [],
       "canonical_owner": "ROUTE OWNER ONLY; service authority unproven: src/devnous/gastos/routes/direction_dossier_routes.py:direction_entry",
-      "proposed_tool": "direction_direction_entry_get_96b116",
+      "proposed_tool": "direction_direction_entry_get_ce88b6",
       "scope_proposal": "direction:read; never grants business authority",
       "object_parameters": [
         "employee"
@@ -21865,11 +22084,11 @@
       "status": "DISABLED; CANONICAL_SCOPE_UNPROVEN; route presence is not adapter or UI parity proof"
     },
     {
-      "id": "f8b41ce5e714",
+      "id": "dfb9c51d32f8",
       "source": "src/devnous/gastos/routes/direction_dossier_routes.py",
-      "line": 631,
+      "line": 914,
       "handler": "dossier",
-      "source_sha256": "d1c7d9c817c90f1f12e804b0b88a1212b36d0faedf74a3de560ac19e09ccd3f1",
+      "source_sha256": "64ca56946d3d249773ff9c2f22a59282817e4b48ef73512cce776ba5632a5203",
       "method": "GET",
       "paths": [
         "/direccion/expediente-vivo"
@@ -21887,10 +22106,10 @@
         }
       ],
       "guard_definitions": [
-        "src/devnous/gastos/routes/direction_dossier_routes.py:321:_scope_choices",
-        "src/devnous/gastos/routes/direction_dossier_routes.py:563:scoped_tournament",
-        "src/devnous/gastos/routes/direction_dossier_routes.py:576:authorized_sources",
-        "src/devnous/gastos/routes/direction_dossier_routes.py:583:scoped_editions"
+        "src/devnous/gastos/routes/direction_dossier_routes.py:467:_scope_choices",
+        "src/devnous/gastos/routes/direction_dossier_routes.py:807:scoped_tournament",
+        "src/devnous/gastos/routes/direction_dossier_routes.py:820:authorized_sources",
+        "src/devnous/gastos/routes/direction_dossier_routes.py:827:scoped_editions"
       ],
       "profile_symbols": [],
       "default_profile_candidates": [],
@@ -21906,7 +22125,7 @@
       ],
       "service_candidates": [],
       "canonical_owner": "ROUTE OWNER ONLY; service authority unproven: src/devnous/gastos/routes/direction_dossier_routes.py:dossier",
-      "proposed_tool": "direction_dossier_get_f8b41c",
+      "proposed_tool": "direction_dossier_get_dfb9c5",
       "scope_proposal": "direction:read; never grants business authority",
       "object_parameters": [
         "employee"
@@ -21924,11 +22143,11 @@
       "status": "DISABLED; CANONICAL_SCOPE_UNPROVEN; route presence is not adapter or UI parity proof"
     },
     {
-      "id": "b478315ca8ab",
+      "id": "ea1f1e324a3b",
       "source": "src/devnous/gastos/routes/direction_dossier_routes.py",
-      "line": 742,
+      "line": 1085,
       "handler": "capture",
-      "source_sha256": "d1c7d9c817c90f1f12e804b0b88a1212b36d0faedf74a3de560ac19e09ccd3f1",
+      "source_sha256": "64ca56946d3d249773ff9c2f22a59282817e4b48ef73512cce776ba5632a5203",
       "method": "POST",
       "paths": [
         "/direccion/expediente-vivo/captura"
@@ -21946,10 +22165,11 @@
         }
       ],
       "guard_definitions": [
-        "src/devnous/gastos/routes/direction_dossier_routes.py:321:_scope_choices",
-        "src/devnous/gastos/routes/direction_dossier_routes.py:563:scoped_tournament",
-        "src/devnous/gastos/routes/direction_dossier_routes.py:576:authorized_sources",
-        "src/devnous/gastos/routes/direction_dossier_routes.py:583:scoped_editions"
+        "src/devnous/gastos/routes/direction_dossier_routes.py:218:_record_requires_finance",
+        "src/devnous/gastos/routes/direction_dossier_routes.py:467:_scope_choices",
+        "src/devnous/gastos/routes/direction_dossier_routes.py:807:scoped_tournament",
+        "src/devnous/gastos/routes/direction_dossier_routes.py:820:authorized_sources",
+        "src/devnous/gastos/routes/direction_dossier_routes.py:827:scoped_editions"
       ],
       "profile_symbols": [],
       "default_profile_candidates": [],
@@ -21957,6 +22177,7 @@
       "family": "direction",
       "mount_evidence": "live_entrypoint_static",
       "profile_evidence": [
+        "_record_requires_finance(existing)",
         "_scope_choices(sources, captures['rows'])",
         "authorized_sources(session, employee)",
         "capture_permissions(session, employee)",
@@ -21970,7 +22191,7 @@
         "validated['fields'].get"
       ],
       "canonical_owner": "ROUTE OWNER ONLY; service authority unproven: src/devnous/gastos/routes/direction_dossier_routes.py:capture",
-      "proposed_tool": "direction_capture_post_b47831",
+      "proposed_tool": "direction_capture_post_ea1f1e",
       "scope_proposal": "direction:write; never grants business authority",
       "object_parameters": [
         "employee"
@@ -21991,11 +22212,11 @@
       "status": "DISABLED; CANONICAL_SCOPE_UNPROVEN; route presence is not adapter or UI parity proof"
     },
     {
-      "id": "4967c029531a",
+      "id": "b774e72c755a",
       "source": "src/devnous/gastos/routes/direction_dossier_routes.py",
-      "line": 920,
+      "line": 1286,
       "handler": "photo",
-      "source_sha256": "d1c7d9c817c90f1f12e804b0b88a1212b36d0faedf74a3de560ac19e09ccd3f1",
+      "source_sha256": "64ca56946d3d249773ff9c2f22a59282817e4b48ef73512cce776ba5632a5203",
       "method": "GET",
       "paths": [
         "/direccion/expediente-vivo/fotografias/{record_id}"
@@ -22013,7 +22234,7 @@
         }
       ],
       "guard_definitions": [
-        "src/devnous/gastos/routes/direction_dossier_routes.py:563:scoped_tournament"
+        "src/devnous/gastos/routes/direction_dossier_routes.py:807:scoped_tournament"
       ],
       "profile_symbols": [],
       "default_profile_candidates": [],
@@ -22025,7 +22246,7 @@
       ],
       "service_candidates": [],
       "canonical_owner": "ROUTE OWNER ONLY; service authority unproven: src/devnous/gastos/routes/direction_dossier_routes.py:photo",
-      "proposed_tool": "direction_photo_get_4967c0",
+      "proposed_tool": "direction_photo_get_b774e7",
       "scope_proposal": "direction:read; never grants business authority",
       "object_parameters": [
         "record_id",
@@ -23315,7 +23536,7 @@
             "editar",
             "administrar"
           ],
-          "evidence": "src/devnous/gastos/services/access_control_service.py:412"
+          "evidence": "src/devnous/gastos/services/access_control_service.py:430"
         }
       ],
       "profile_mapping_status": "UNPROVEN: guards/dependencies are evidence, not a complete effective-role matrix",
@@ -23393,7 +23614,7 @@
             "editar",
             "administrar"
           ],
-          "evidence": "src/devnous/gastos/services/access_control_service.py:412"
+          "evidence": "src/devnous/gastos/services/access_control_service.py:430"
         }
       ],
       "profile_mapping_status": "UNPROVEN: guards/dependencies are evidence, not a complete effective-role matrix",
@@ -23481,7 +23702,7 @@
             "editar",
             "administrar"
           ],
-          "evidence": "src/devnous/gastos/services/access_control_service.py:421"
+          "evidence": "src/devnous/gastos/services/access_control_service.py:439"
         },
         {
           "key": "configuracion.authorization_warnings",
@@ -23494,7 +23715,7 @@
           "actions": [
             "ver"
           ],
-          "evidence": "src/devnous/gastos/services/access_control_service.py:430"
+          "evidence": "src/devnous/gastos/services/access_control_service.py:448"
         }
       ],
       "profile_mapping_status": "UNPROVEN: guards/dependencies are evidence, not a complete effective-role matrix",
@@ -23574,7 +23795,7 @@
             "editar",
             "administrar"
           ],
-          "evidence": "src/devnous/gastos/services/access_control_service.py:421"
+          "evidence": "src/devnous/gastos/services/access_control_service.py:439"
         }
       ],
       "profile_mapping_status": "UNPROVEN: guards/dependencies are evidence, not a complete effective-role matrix",
@@ -23653,7 +23874,7 @@
             "editar",
             "administrar"
           ],
-          "evidence": "src/devnous/gastos/services/access_control_service.py:421"
+          "evidence": "src/devnous/gastos/services/access_control_service.py:439"
         }
       ],
       "profile_mapping_status": "UNPROVEN: guards/dependencies are evidence, not a complete effective-role matrix",
@@ -23737,7 +23958,7 @@
             "editar",
             "administrar"
           ],
-          "evidence": "src/devnous/gastos/services/access_control_service.py:421"
+          "evidence": "src/devnous/gastos/services/access_control_service.py:439"
         }
       ],
       "profile_mapping_status": "UNPROVEN: guards/dependencies are evidence, not a complete effective-role matrix",
@@ -50267,6 +50488,34 @@
       "status": "DEFAULT_POLICY_ONLY; configured denials, active positions and object scope prevail"
     },
     {
+      "key": "direccion.expediente_traslados",
+      "label": "Expediente · Traslados médicos",
+      "group": "Dirección",
+      "description": "Lectura y registro de traslados operativos sin información clínica.",
+      "paths": [],
+      "default_roles": [],
+      "actions": [
+        "ver",
+        "editar"
+      ],
+      "evidence": "src/devnous/gastos/services/access_control_service.py:412",
+      "status": "DEFAULT_POLICY_ONLY; configured denials, active positions and object scope prevail"
+    },
+    {
+      "key": "direccion.expediente_invitados",
+      "label": "Expediente · Visitantes de patrocinadores",
+      "group": "Dirección",
+      "description": "Lectura y captura de visitantes vinculados a una activación.",
+      "paths": [],
+      "default_roles": [],
+      "actions": [
+        "ver",
+        "editar"
+      ],
+      "evidence": "src/devnous/gastos/services/access_control_service.py:421",
+      "status": "DEFAULT_POLICY_ONLY; configured denials, active positions and object scope prevail"
+    },
+    {
       "key": "configuracion.control_accesos",
       "label": "Control de accesos",
       "group": "Configuración",
@@ -50283,7 +50532,7 @@
         "editar",
         "administrar"
       ],
-      "evidence": "src/devnous/gastos/services/access_control_service.py:412",
+      "evidence": "src/devnous/gastos/services/access_control_service.py:430",
       "status": "DEFAULT_POLICY_ONLY; configured denials, active positions and object scope prevail"
     },
     {
@@ -50304,7 +50553,7 @@
         "editar",
         "administrar"
       ],
-      "evidence": "src/devnous/gastos/services/access_control_service.py:421",
+      "evidence": "src/devnous/gastos/services/access_control_service.py:439",
       "status": "DEFAULT_POLICY_ONLY; configured denials, active positions and object scope prevail"
     },
     {
@@ -50324,7 +50573,7 @@
       "actions": [
         "ver"
       ],
-      "evidence": "src/devnous/gastos/services/access_control_service.py:430",
+      "evidence": "src/devnous/gastos/services/access_control_service.py:448",
       "status": "DEFAULT_POLICY_ONLY; configured denials, active positions and object scope prevail"
     }
   ],
