@@ -21,6 +21,11 @@ from samchat.client_executive.dossier_directory_private import (
     RepresentativeSourceIdentity,
 )
 from samchat.client_executive.dossier_finance import read_expense_lines
+from samchat.client_executive.dossier_overview import (
+    entity_name,
+    pending_record,
+    registration_counts,
+)
 from samchat.client_executive.dossier_records import (
     CAPTURE_FIELDS,
     CONTACT_ROLES,
@@ -48,6 +53,7 @@ from samchat.client_executive.dossier_ui import (
     DOSSIER_PATH,
     FIELD_LABELS,
     PHASES,
+    STATUS_LABELS,
     render_capture_preview,
     render_dossier,
 )
@@ -254,6 +260,7 @@ def _view_record(
     if kind == "national_event":
         details.append(("Duración (días)", fields.get("duration_days")))
     state = "documented"
+    linked_document_status = None
     categories: list[str] = []
     document_url = None
     if kind == "team_target":
@@ -268,11 +275,23 @@ def _view_record(
             state = "unavailable"
         elif resolved is not None and finance_link_matches(row, canonical):
             canonical = resolved
+            linked_document_status = (
+                canonical.get("status") if finance_allowed else None
+            )
             categories = canonical.get("categories") or []
             details.extend(
                 [
                     ("Fuente del documento", canonical.get("source")),
-                    ("Estado del documento asociado", canonical.get("status")),
+                    (
+                        "Estado del documento asociado",
+                        (
+                            STATUS_LABELS.get(
+                                linked_document_status, linked_document_status
+                            )
+                            if linked_document_status is not None
+                            else None
+                        ),
+                    ),
                     ("Actualización del documento", canonical.get("updated_at")),
                 ]
             )
@@ -338,6 +357,7 @@ def _view_record(
         "categories": categories,
         "source": "dossier_capture",
         "status": state,
+        "linked_document_status": linked_document_status,
         "can_edit": not protected_reference,
         "document_url": document_url,
         "search_text": " ".join(
@@ -427,6 +447,7 @@ def _view_source(row: dict, section: dict, domain: str) -> dict:
         "entity": row.get("entity") or "",
         "entities": row.get("entities") or [],
         "categories": row.get("categories") or [],
+        "gender": row.get("gender") or row.get("branch"),
         "phase": row.get("phase") or "",
         "category": row.get("category") or "",
         "source": source,
@@ -479,13 +500,18 @@ def _scope_choices(sources: dict, records: list[dict]) -> tuple[set[str], set[st
 
 
 def _belongs_to_entity(row: dict, entity: str) -> bool:
-    return row.get("entity") == entity or entity in (row.get("entities") or [])
+    names = [row.get("entity"), *(row.get("entities") or [])]
+    return any(name and entity_name(name) == entity_name(entity) for name in names)
 
 
 def _scope_matches(row: dict, selected: dict) -> bool:
     return (
         (not selected["entity"] or _belongs_to_entity(row, selected["entity"]))
         and (not selected["phase"] or row.get("phase") == selected["phase"])
+        and (
+            not selected.get("division")
+            or (row.get("gender") or row.get("branch")) == selected["division"]
+        )
         and (
             not selected["category"]
             or row.get("category") == selected["category"]
@@ -501,6 +527,7 @@ def _sections(
     domains: set[str],
     *,
     roster_only=False,
+    topic="",
 ):
     names = []
     if not roster_only and selected["phase"] != "estatal":
@@ -525,6 +552,18 @@ def _sections(
         )
 
     filtered = [row for row in rows if _scope_matches(row, selected)]
+    if topic == "pending":
+        filtered = [row for row in filtered if pending_record(row)]
+    elif topic and topic != "unassigned_finance":
+        filtered = [
+            row
+            for row in filtered
+            if (_record_domain(row["kind"]) if row.get("kind") else row["domain"])
+            == topic
+        ]
+    if topic:
+        # The detail of an alert contains only the records behind its count.
+        domains = set()
     if not selected["entity"] and any(in_section(row, "", "") for row in filtered):
         names.append(("", "", "Sin entidad o fase asignada"))
     result = []
@@ -572,7 +611,7 @@ def _sections(
                         ),
                     }
                 )
-        if groups or phase == "nacional" or entity:
+        if groups or (not topic and (phase == "nacional" or entity)):
             result.append({"name": name, "groups": groups})
     return result
 
@@ -584,6 +623,7 @@ def _team_slice(
     tournament_id: str,
     year: int,
     cut: date | None,
+    topic: str = "",
 ) -> tuple[list[dict], dict]:
     registration = sources.get("team_roster", {})
     rows = [
@@ -596,6 +636,8 @@ def _team_slice(
     start = (page - 1) * TEAM_PAGE_SIZE
     end = min(start + TEAM_PAGE_SIZE, len(rows))
     filters = {key: value for key, value in selected.items() if value}
+    if topic:
+        filters.update(view="detalle", topic=topic)
     if cut is not None:
         filters["cut_date"] = cut.isoformat()
     return rows[start:end], {
@@ -613,6 +655,151 @@ def _team_slice(
             if page < pages
             else None
         ),
+    }
+
+
+def _aggregate_only_entities(sources: dict, selected: dict) -> set[str]:
+    scope = {**selected, "entity": ""}
+    aggregates = {
+        entity_name(row["entity"])
+        for row in sources.get("registration", {}).get("rows", [])
+        if row.get("entity")
+        and ("teams" in row or "registrations" in row)
+        and _scope_matches(row, scope)
+    }
+    roster = sources.get("team_roster", {})
+    nominal = {
+        entity_name(row["entity"])
+        for row in roster.get("rows", [])
+        if row.get("entity") and _scope_matches(row, scope)
+    }
+    return aggregates - nominal
+
+
+def _overview_context(
+    sources,
+    captures,
+    rows,
+    entities,
+    selected,
+    domains,
+    edition_url,
+    unassigned_count,
+    aggregate_only,
+):
+    registration = sources.get("registration", {})
+    status = registration.get("status", "unavailable")
+    summary, totals = registration_counts(registration, selected)
+    filters = {key: value for key, value in selected.items() if value}
+    metrics = [
+        {
+            "label": label,
+            "value": summary[key],
+            "url": edition_url(view=view, **({"topic": topic} if topic else {})),
+        }
+        for key, label, view, topic in (
+            ("entities", "Entidades identificadas con equipos", "entidades", ""),
+            ("teams", "Equipos registrados", "detalle", "registration"),
+            ("registrations", "Registros de jugadores", "detalle", "registration"),
+        )
+        if summary.get(key) is not None
+    ]
+    incomplete = {
+        "partial",
+        "unavailable",
+        "source_failed",
+        "edition_unavailable",
+        "needs_link",
+        "unlinked",
+        "scope_missing",
+        "scope_ambiguous",
+        "scope_inactive",
+        "not_configured",
+        "unsupported",
+    }
+    finance_partial = (
+        sources.get("finance", {}).get("status") in incomplete
+        or sources.get("finance_lines", {}).get("status") in incomplete
+        or captures.get("status") in incomplete
+    )
+    pending_partial = captures.get("status") in incomplete or any(
+        section.get("status") in incomplete
+        for key, section in sources.items()
+        if key in DOMAIN_LABELS and isinstance(section, dict)
+    )
+    attention = []
+    if unassigned_count:
+        label = f"Documentos financieros sin entidad asociada ({unassigned_count})"
+        if finance_partial:
+            label += " · consulta parcial"
+        attention.append(
+            {
+                "label": label,
+                "url": edition_url(view="detalle", topic="unassigned_finance"),
+            }
+        )
+    pending_rows = [row for row in rows if pending_record(row)]
+    if pending_rows:
+        label = f"Registros pendientes de revisión ({len(pending_rows)})"
+        if pending_partial:
+            label += " · consulta parcial"
+        attention.append(
+            {
+                "label": label,
+                "url": edition_url(view="detalle", topic="pending"),
+            }
+        )
+    entity_rows = []
+    scope = {**selected, "entity": ""}
+    pending_by_entity: dict[str, int] = {}
+    for row in pending_rows:
+        if _scope_matches(row, scope):
+            linked = {
+                entity_name(name)
+                for name in [row.get("entity"), *row.get("entities", [])]
+                if name
+            }
+            for name in linked:
+                pending_by_entity[name] = pending_by_entity.get(name, 0) + 1
+    for entity, _ in _choices({entity_name(name) for name in entities}):
+        counts = totals.get(entity, {})
+        # Zero outside the breakdown is justified only by a verified complete
+        # edition aggregate. A phase cannot be applied to these registrations.
+        fallback = (
+            0
+            if status in {"empty", "available"}
+            and registration.get("summary")
+            and not selected["phase"]
+            else None
+        )
+        entity_filters = {**filters, "entity": entity}
+        entity_topic = ""
+        if "operations" in domains:
+            entity_topic = "registration" if entity in aggregate_only else "team_roster"
+        entity_rows.append(
+            {
+                "name": entity,
+                "teams": counts.get("teams", fallback),
+                "registrations": counts.get("registrations", fallback),
+                "pending": pending_by_entity.get(
+                    entity, None if pending_partial else 0
+                ),
+                "url": edition_url(
+                    view="detalle",
+                    topic=entity_topic,
+                    **entity_filters,
+                ),
+                "pending_url": edition_url(
+                    view="detalle", topic="pending", **entity_filters
+                ),
+            }
+        )
+    return {
+        "metrics": metrics,
+        "entity_rows": entity_rows,
+        "attention": attention,
+        "registration_status": status,
+        "pending_partial": pending_partial,
     }
 
 
@@ -929,7 +1116,36 @@ def create_dossier_router(guard, source_access, is_superadmin) -> APIRouter:
         edition_year = _year(params.get("edition_year", "")) or next(
             iter(editions), None
         )
-        selected = {key: params.get(key, "") for key in ("entity", "phase", "category")}
+        topic = params.get("topic", "")
+        selected = {
+            key: params.get(key, "")
+            for key in ("entity", "phase", "category", "division")
+        }
+        view = _selection(
+            params.get("view", ""), {"resumen", "entidades", "detalle"}, "Vista"
+        )
+        if (
+            cut
+            or not view
+            and (
+                any(selected.values())
+                or topic
+                or "team_page" in params
+                or "guardado" in params
+            )
+        ):
+            view = "detalle"
+        view = view or "resumen"
+        if view == "resumen":
+            selected = dict.fromkeys(selected, "")
+        elif view == "detalle" and topic not in {
+            "",
+            "team_roster",
+            "registration",
+            "pending",
+        }:
+            # A submitted roster filter must not silently empty an unrelated topic.
+            selected["division"] = ""
         nonce = secrets.token_urlsafe(24)
         context = {
             "tournament": tournament,
@@ -938,6 +1154,7 @@ def create_dossier_router(guard, source_access, is_superadmin) -> APIRouter:
             "edition_year": edition_year,
             "sources": [],
             "nonce": nonce,
+            "view": view,
             "saved": params.get("guardado") == "1",
             "cut_date": cut.isoformat() if cut else None,
         }
@@ -949,15 +1166,59 @@ def create_dossier_router(guard, source_access, is_superadmin) -> APIRouter:
                 domains,
                 editions,
                 cut,
-                request=request,
+                request=(
+                    request
+                    if view == "detalle"
+                    and topic in {"", "directory", "directory_private"}
+                    else None
+                ),
                 employee_id=UUID(str(employee.id)),
             )
             captures, sources = dossier_view["captures"], dossier_view["sources"]
-            records = captures["rows"]
+            records = [
+                row
+                for row in captures["rows"]
+                if CAPTURE_FIELDS[row["kind"]]["domain"] in domains
+            ]
             entities, categories = _scope_choices(sources, records)
+            entity_labels = {entity_name(name) for name in entities}
+            selectable_entities = entities | entity_labels
+            divisions = {
+                row.get("gender") or row.get("branch")
+                for key in ("team_roster", "registration")
+                for row in sources.get(key, {}).get("rows", [])
+            }
+            _selection(selected["division"], divisions, "Rama")
             _selection(selected["phase"], PHASES, "Fase")
-            _selection(selected["entity"], entities, "Entidad")
+            _selection(selected["entity"], selectable_entities, "Entidad")
+            selected["entity"] = entity_name(selected["entity"])
             _selection(selected["category"], categories, "Categoría")
+
+            def edition_url(**filters):
+                return _edition_url(tournament["id"], edition_year, **filters)
+
+            topic_domains = {
+                "registration": "operations",
+                "team_roster": "operations",
+                "directory": "operations",
+                "directory_private": "contacts",
+                "operations": "operations",
+                "marketing": "marketing",
+                "finance": "finance",
+                "finance_lines": "finance",
+            }
+            topic_options = {
+                key: label
+                for key, label in DOMAIN_LABELS.items()
+                if topic_domains[key] in domains and (not cut or key == "team_roster")
+            }
+            if not cut:
+                topic_options["pending"] = "Pendientes documentados"
+                if "finance" in domains:
+                    topic_options["unassigned_finance"] = (
+                        "Documentos financieros sin entidad"
+                    )
+            _selection(topic, topic_options, "Tema")
             finance_rows = {
                 row["id"]: row
                 for row in sources.get("finance", {}).get("rows", [])
@@ -973,13 +1234,22 @@ def create_dossier_router(guard, source_access, is_superadmin) -> APIRouter:
                 )
             }
             roster_rows, roster_pages = _team_slice(
-                sources, selected, team_page, tournament["id"], edition_year, cut
+                sources, selected, team_page, tournament["id"], edition_year, cut, topic
             )
+            # Keep the count and its drilldown on the same resolved documents.
+            # Attributed expense lines already exclude their parent from this list.
+            unassigned_documents = [
+                row
+                for row in dossier_view["resolved_finance_documents"]
+                if "finance" in domains
+                and not row.get("entity")
+                and not row.get("entities")
+            ]
             source_rows = {
                 "finance": [
                     row
                     for row in dossier_view["resolved_finance_documents"]
-                    if row.get("id") not in linked_finance_ids
+                    if "finance" in domains and row.get("id") not in linked_finance_ids
                 ],
                 "finance_lines": [],
                 "team_roster": roster_rows,
@@ -1015,7 +1285,12 @@ def create_dossier_router(guard, source_access, is_superadmin) -> APIRouter:
                 for row in records
             )
             write_access = set()
-            if cut is None and captures.get("status") in {"available", "partial"}:
+            if (
+                view == "detalle"
+                and not topic
+                and cut is None
+                and captures.get("status") in {"available", "partial"}
+            ):
                 write_access = domains & await capture_permissions(session, employee)
             capture_config = _capture_config(
                 write_access,
@@ -1036,33 +1311,72 @@ def create_dossier_router(guard, source_access, is_superadmin) -> APIRouter:
             ) and not operations_edition(records):
                 capture_config.pop("operations_edition", None)
             tournament_filters = {**selected, "entity": ""}
-            unassigned_finance = (
-                sum(
-                    row["domain"] == "finance"
-                    and (
-                        not row.get("kind")
-                        or (
-                            row["kind"] == "financial_link"
-                            and row["status"] == "documented"
-                        )
-                    )
-                    and not row.get("entity")
-                    and _scope_matches(row, tournament_filters)
-                    for row in rows
-                )
-                if selected["entity"]
-                else 0
+            active_filters = {key: value for key, value in selected.items() if value}
+            aggregate_only = (
+                _aggregate_only_entities(sources, selected)
+                if view == "entidades" or topic == "registration"
+                else set()
             )
+            if view in {"resumen", "entidades"}:
+                context.update(
+                    _overview_context(
+                        sources,
+                        captures,
+                        rows,
+                        entities,
+                        selected,
+                        domains,
+                        edition_url,
+                        len(unassigned_documents),
+                        aggregate_only,
+                    )
+                )
+            detail_domains = set(DOMAIN_LABELS)
+            if topic == "unassigned_finance":
+                detail_domains = {"finance"}
+                rows = [
+                    _view_source(row, sources["finance"], "finance")
+                    for row in unassigned_documents
+                ]
+            elif topic in DOMAIN_LABELS:
+                detail_domains = {topic}
             context.update(
-                unassigned_finance=unassigned_finance,
+                topic=topic,
+                team_list_unavailable=topic == "registration"
+                and selected["entity"] in aggregate_only,
+                roster_phase_unavailable=(
+                    bool(selected["phase"])
+                    and topic in {"team_roster", "registration"}
+                    and not any(
+                        row.get("phase")
+                        for row in sources.get(topic, {}).get("rows", [])
+                    )
+                ),
+                topic_options=list(topic_options.items()),
+                all_entities_url=edition_url(view="entidades"),
+                view_urls={
+                    "resumen": edition_url(view="resumen"),
+                    "entidades": edition_url(view="entidades", **active_filters),
+                    "detalle": edition_url(view="detalle", **active_filters),
+                },
+                unassigned_finance=(
+                    sum(
+                        _scope_matches(row, tournament_filters)
+                        for row in unassigned_documents
+                    )
+                    if "finance" in domains
+                    and selected["entity"]
+                    and topic in {"", "finance"}
+                    else 0
+                ),
                 consulted_finance=sum(
                     row.get("edition_year", edition_year) == edition_year
                     or row_id in linked_finance_ids
                     for row_id, row in finance_rows.items()
                 ),
-                tournament_finance_url=_edition_url(
-                    tournament["id"],
-                    edition_year,
+                tournament_finance_url=edition_url(
+                    view="detalle",
+                    topic="unassigned_finance",
                     **{
                         key: value for key, value in tournament_filters.items() if value
                     },
@@ -1070,11 +1384,11 @@ def create_dossier_router(guard, source_access, is_superadmin) -> APIRouter:
                 sources=[
                     (label, sources[domain])
                     for domain, label in DOMAIN_LABELS.items()
-                    if domain in sources
+                    if domain in sources and domain in detail_domains
                 ]
                 + (
                     [("Captura", {**captures, "source": "dossier_capture"})]
-                    if cut is None
+                    if cut is None and not topic
                     else []
                 ),
                 registration_summary=(
@@ -1084,22 +1398,30 @@ def create_dossier_router(guard, source_access, is_superadmin) -> APIRouter:
                         "registration",
                     )
                     if sources.get("registration", {}).get("summary")
+                    and topic in {"", "registration"}
                     and not any(selected.values())
                     else None
                 ),
                 queried_at=sources.get("queried_at"),
                 roster_observed_at=sources.get("team_roster", {}).get("observed_at"),
-                roster_pages=roster_pages,
+                roster_pages=roster_pages if topic in {"", "team_roster"} else {},
                 selected=selected,
-                sections=_sections(
-                    rows,
-                    selected,
-                    entities,
-                    domains if cut is None else set(),
-                    roster_only=cut is not None,
+                sections=(
+                    _sections(
+                        rows,
+                        selected,
+                        entity_labels,
+                        domains if cut is None else set(),
+                        roster_only=cut is not None,
+                        topic=topic,
+                    )
+                    if view == "detalle"
+                    else []
                 ),
-                entity_options=_choices(entities),
+                entity_options=_choices(entity_labels),
+                capture_entity_options=_choices(entities),
                 category_options=_choices(categories),
+                division_options=_choices(divisions - {None}),
                 phase_options=list(PHASES.items()),
                 writable=bool(capture_config),
                 csrf=(
@@ -1108,7 +1430,18 @@ def create_dossier_router(guard, source_access, is_superadmin) -> APIRouter:
                     else ""
                 ),
                 capture_config=capture_config,
-                blank={**selected, "fields": {}},
+                blank={
+                    **selected,
+                    "entity": next(
+                        (
+                            name
+                            for name in (params.get("entity"), selected["entity"])
+                            if name in entities
+                        ),
+                        "",
+                    ),
+                    "fields": {},
+                },
             )
         return HTMLResponse(render_dossier(**context), headers=_page_headers(nonce))
 

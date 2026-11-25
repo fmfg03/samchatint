@@ -108,7 +108,9 @@ def test_dossier_confirm_binds_review_to_exact_data_and_revalidates_actor(
 
     client, tid = dossier_client
     client.get("/_test/login")
-    page = client.get(PATH, params={"tournament_id": tid, "edition_year": 2026})
+    page = client.get(
+        PATH, params={"tournament_id": tid, "edition_year": 2026, "view": "detalle"}
+    )
     csrf = _Inputs(page.text).values["csrf"]
     session = AsyncMock()
 
@@ -276,7 +278,9 @@ def test_source_failure_and_unknown_edition_leave_capture_unavailable(
 
 
 def _valid_preview(client, tid):
-    page = client.get(PATH, params={"tournament_id": tid, "edition_year": 2026})
+    page = client.get(
+        PATH, params={"tournament_id": tid, "edition_year": 2026, "view": "detalle"}
+    )
     return {
         "csrf": _Inputs(page.text).values["csrf"],
         "tournament_id": tid,
@@ -527,7 +531,7 @@ def test_local_contact_validates_authorized_directory_entity_or_allows_verified_
             }
         ),
     )
-    page = client.get(PATH, params={"edition_year": 2026})
+    page = client.get(PATH, params={"edition_year": 2026, "view": "detalle"})
     assert page.status_code == 200
     assert "Nombre del representante" in page.text
     assert (
@@ -627,7 +631,9 @@ def test_private_directory_uses_only_bound_server_identity_and_current_scope(
         },
     )
     monkeypatch.setattr(dossier_view, "read_directory_private", private)
-    response = client.get(PATH, params={"tournament_id": tid, "edition_year": 2026})
+    response = client.get(
+        PATH, params={"tournament_id": tid, "edition_year": 2026, "view": "detalle"}
+    )
     assert response.status_code == 200
     assert "Cónyuge autorizado" in response.text and "24/11" in response.text
     assert "identificador-no-publicable" not in response.text
@@ -639,14 +645,14 @@ def test_private_directory_uses_only_bound_server_identity_and_current_scope(
     cut = client.get(PATH, params={"edition_year": 2026, "cut_date": "2026-11-20"})
     assert cut.status_code == 200 and "Cónyuge autorizado" not in cut.text
     scopes.remove("contacts")
-    denied = client.get(PATH, params={"edition_year": 2026})
+    denied = client.get(PATH, params={"edition_year": 2026, "view": "detalle"})
     assert denied.status_code == 200 and "Cónyuge autorizado" not in denied.text
     resolver.assert_not_awaited()
     private.assert_not_awaited()
 
     scopes.add("contacts")
     resolver.side_effect = RuntimeError("falla-identidad-privada-oculta")
-    result = client.get(PATH, params={"edition_year": 2026})
+    result = client.get(PATH, params={"edition_year": 2026, "view": "detalle"})
     assert result.status_code == 200 and "Acceso restringido" in result.text
     assert "falla-identidad-privada-oculta" not in result.text
     private.assert_not_awaited()
@@ -683,7 +689,7 @@ def test_linked_visit_requires_finance_without_disabling_ordinary_operations_cap
     monkeypatch.setattr(
         routes, "read_domains", AsyncMock(return_value={"operations", "finance"})
     )
-    permitted = client.get(PATH, params={"edition_year": 2026})
+    permitted = client.get(PATH, params={"edition_year": 2026, "view": "detalle"})
     assert 'name="field_report_document_id"' in permitted.text
     payload = {
         **visit_scope,
@@ -703,7 +709,7 @@ def test_linked_visit_requires_finance_without_disabling_ordinary_operations_cap
     confirmed = {**_Inputs(preview.text).values, "intent": "confirm"}
 
     monkeypatch.setattr(routes, "read_domains", AsyncMock(return_value={"operations"}))
-    restricted = client.get(PATH, params={"edition_year": 2026})
+    restricted = client.get(PATH, params={"edition_year": 2026, "view": "detalle"})
     assert restricted.status_code == 200
     assert document_id not in restricted.text
     assert 'name="field_report_document_id"' not in restricted.text
@@ -769,7 +775,7 @@ def test_medical_transfer_remains_readable_without_finance_report_access(
     )
     reader = AsyncMock(return_value={"status": "available", "rows": [transfer]})
     monkeypatch.setattr(routes, "read_records", reader)
-    page = client.get(PATH, params={"edition_year": 2026})
+    page = client.get(PATH, params={"edition_year": 2026, "view": "detalle"})
     assert page.status_code == 200
     assert "<dd>2026-11-21</dd>" in page.text and "<dd>18:30</dd>" in page.text
     assert report_id not in page.text

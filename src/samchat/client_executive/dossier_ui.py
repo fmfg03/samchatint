@@ -1,5 +1,7 @@
 """HTML views for the scoped Direction tournament dossier."""
 
+from datetime import datetime
+
 from jinja2 import Environment
 
 DOSSIER_PATH = "/direccion/expediente-vivo"
@@ -159,9 +161,21 @@ def _value(value):
     return value
 
 
+def _consulted_at(value: str) -> str:
+    try:
+        timestamp = datetime.fromisoformat(value)
+    except ValueError:
+        return value
+    return timestamp.strftime("%d/%m/%Y %H:%M %Z").rstrip()
+
+
 _TEMPLATES = Environment(autoescape=True)
 _TEMPLATES.filters.update(
-    label=_label, dossier_status=_status, dossier_source=_source, dossier_value=_value
+    label=_label,
+    dossier_status=_status,
+    dossier_source=_source,
+    dossier_value=_value,
+    consulted_at=_consulted_at,
 )
 _VIEW = _TEMPLATES.from_string("""
 <!doctype html>
@@ -188,6 +202,11 @@ _VIEW = _TEMPLATES.from_string("""
         <h1>Expediente Vivo</h1>
         {% if tournament and edition_year %}
         <p>{{ tournament.name }} · Edición {{ edition_year }}</p>
+        {% if queried_at and view in ('resumen', 'entidades') %}
+        <p class="source">Consultado
+          <time datetime="{{ queried_at }}">{{ queried_at | consulted_at }}</time>
+        </p>
+        {% endif %}
         {% endif %}
       </div>
       {% if saved %}<p class="feedback" role="status">Registro guardado.</p>{% endif %}
@@ -243,7 +262,8 @@ _VIEW = _TEMPLATES.from_string("""
         <input type="hidden" name="entity" value="{{ item.entity }}">
         <input type="hidden" name="category" value="{{ item.category }}">
         {% else %}
-        {{ scope_inputs(item, entity_options, category_options, config.phase_options, kind) }}
+        {{ scope_inputs(item, capture_entity_options, category_options,
+                        config.phase_options, kind) }}
         {% endif %}
         {% for key, field in config.fields.items() %}
           <label>{{ field.label }}
@@ -319,6 +339,10 @@ _VIEW = _TEMPLATES.from_string("""
       <p class="empty">No hay torneos activos en el alcance asignado.</p>
     {% else %}
       <section class="panel" aria-label="Torneo y edición">
+        {% if view in ('resumen', 'entidades') %}
+        <details class="edition-selector">
+          <summary>Cambiar torneo, edición o corte</summary>
+        {% endif %}
         <form action="{{ path }}" method="get" class="form" id="torneo-edicion">
           <label>Torneo
             <select name="tournament_id" required>
@@ -335,13 +359,130 @@ _VIEW = _TEMPLATES.from_string("""
           <datalist id="ediciones">{{ options(editions, edition_year) }}</datalist>
           <button type="submit">Consultar</button>
         </form>
+        {% if view in ('resumen', 'entidades') %}</details>{% endif %}
         {% if not edition_year %}
         <p class="empty">Selecciona una edición para consultar sus fuentes.</p>
         {% endif %}
       </section>
     {% endif %}
 
-    {% if sources %}
+    {% if sources or view_urls %}
+    {% if view_urls and not cut_date %}
+    <nav class="view-nav" aria-label="Vistas del expediente">
+      {% for key, label in [('resumen', 'Resumen'), ('entidades', 'Por entidad'),
+                            ('detalle', 'Consultar expediente')] %}
+      <a href="{{ view_urls[key] }}"
+         {% if view == key %}aria-current="page"{% endif %}>{{ label }}</a>
+      {% endfor %}
+    </nav>
+    {% endif %}
+    {% macro registration_notice() %}
+      {% if registration_status in ('needs_link', 'scope_missing', 'unlinked') %}
+      Padrón pendiente de vincular
+      {% else %}
+      Padrón · {{ registration_status | dossier_status }}
+      {% endif %}
+    {% endmacro %}
+    {% if view == 'resumen' %}
+    <section class="panel" aria-labelledby="resumen">
+      <h2 id="resumen">Resumen</h2>
+      {% if metrics %}
+      <ul class="metrics" aria-label="Padrón de la edición">
+        {% for metric in metrics %}
+        <li><a href="{{ metric.url }}">
+          <span>{{ metric.label }}</span>
+          <strong>{{ metric.value | dossier_value }}</strong>
+        </a></li>
+        {% endfor %}
+      </ul>
+      {% endif %}
+      {% if not metrics or registration_status == 'partial' %}
+      <p class="source coverage">{{ registration_notice() }}</p>
+      {% endif %}
+    </section>
+    <section class="panel" aria-labelledby="atencion">
+      <h2 id="atencion">Requiere atención</h2>
+      {% if attention %}
+      <ul class="attention">
+        {% for item in attention %}
+        <li><a href="{{ item.url }}">{{ item.label }}</a></li>
+        {% endfor %}
+      </ul>
+      {% else %}
+      <p class="empty">Sin pendientes documentados en las fuentes consultadas.</p>
+      {% endif %}
+      {% if pending_partial %}
+      <p class="source coverage">Cobertura parcial de pendientes documentados.</p>
+      {% endif %}
+    </section>
+    {% elif view == 'entidades' %}
+    <section class="panel" aria-labelledby="entidades">
+      <h2 id="entidades">Por entidad</h2>
+      {% if selected.entity or selected.phase or selected.category
+            or selected.division %}
+      <dl class="entity-scope">
+        {% for label, value in [('Entidad seleccionada', selected.entity),
+                                ('Fase', selected.phase | capitalize),
+                                ('Categoría', selected.category),
+                                ('Rama', selected.division | capitalize)] if value %}
+        <div><dt>{{ label }}</dt><dd>{{ value }}</dd></div>
+        {% endfor %}
+      </dl>
+      {% if all_entities_url %}
+      <p><a href="{{ all_entities_url }}">Quitar selección y filtros</a></p>
+      {% endif %}
+      {% endif %}
+      {% if registration_status not in ('available', 'empty') %}
+      <p class="source coverage">{{ registration_notice() }}</p>
+      {% endif %}
+      {% if pending_partial %}
+      <p class="source coverage">Cobertura parcial de pendientes documentados.</p>
+      {% endif %}
+      {% if entity_rows %}
+      <div class="entity-table-wrap">
+        <table class="entity-table" role="table" aria-labelledby="entidades">
+          <thead role="rowgroup"><tr role="row">
+            <th role="columnheader" scope="col">Entidad</th>
+            <th role="columnheader" scope="col">Equipos</th>
+            <th role="columnheader" scope="col">Registros de jugadores</th>
+            <th role="columnheader" scope="col">Pendientes documentados</th>
+          </tr></thead>
+          <tbody role="rowgroup">{% for row in entity_rows %}
+          <tr role="row"
+              {% if row.name == selected.entity %}class="selected-entity"{% endif %}>
+            <th role="rowheader" scope="row">
+              <a href="{{ row.url }}">{{ row.name }}</a>
+            </th>
+            <td role="cell">
+              <span class="mobile-label" aria-hidden="true">Equipos</span>
+              {{ row.teams | dossier_value }}
+            </td>
+            <td role="cell">
+              <span class="mobile-label" aria-hidden="true">
+                Registros de jugadores
+              </span>
+              {{ row.registrations | dossier_value }}
+            </td>
+            <td role="cell">
+              <span class="mobile-label" aria-hidden="true">
+                Pendientes documentados
+              </span>
+              {% if row.pending and row.pending_url %}
+              <a href="{{ row.pending_url }}"
+                 aria-label="{{ row.pending }} pendientes en {{ row.name }}">
+                {{ row.pending }}
+              </a>
+              {% else %}{{ row.pending | dossier_value }}{% endif %}
+            </td>
+          </tr>
+          {% endfor %}</tbody>
+        </table>
+      </div>
+      {% else %}
+      <p class="empty">Sin entidades en las fuentes consultadas.</p>
+      {% endif %}
+    </section>
+    {% else %}
     {% if cut_date %}
     <section class="panel" aria-label="Padrón histórico">
       <h2>Padrón observado el {{ cut_date }}</h2>
@@ -360,14 +501,25 @@ _VIEW = _TEMPLATES.from_string("""
       <form action="{{ path }}" method="get" class="form">
         <input type="hidden" name="tournament_id" value="{{ tournament.id }}">
         <input type="hidden" name="edition_year" value="{{ edition_year }}">
+        <input type="hidden" name="view" value="detalle">
         {% if cut_date %}<input type="hidden" name="cut_date" value="{{ cut_date }}">{% endif %}
+        {% if topic_options and not cut_date %}
+        <label>Tema
+          <select name="topic">
+            <option value="">Todos los temas</option>
+            {{ options(topic_options, topic) }}
+          </select>
+        </label>
+        {% endif %}
         <label>Entidad
           <select name="entity">
             <option value="">Todas las entidades</option>
             {{ options(entity_options, selected.entity) }}
           </select>
         </label>
-        {% if not cut_date %}<label>Fase
+        {% if not cut_date and (topic not in ('team_roster', 'registration')
+                                or roster_phase_unavailable) %}
+        <label>Fase
           <select name="phase">
             <option value="">Todas las fases</option>
             {{ options(phase_options, selected.phase) }}
@@ -379,8 +531,25 @@ _VIEW = _TEMPLATES.from_string("""
             {{ options(category_options, selected.category) }}
           </select>
         </label>
+        {% if division_options and not cut_date and
+              (topic in ('team_roster', 'registration') or selected.division) %}
+        <label>Rama
+          <select name="division">
+            <option value="">Todas las ramas</option>
+            {{ options(division_options, selected.division) }}
+          </select>
+        </label>
+        {% endif %}
         <button type="submit">Aplicar filtros</button>
       </form>
+      {% if roster_phase_unavailable %}
+      <p class="source coverage">La fuente del padrón no identifica la fase.
+        Quita el filtro de fase para consultar estos registros.</p>
+      {% endif %}
+      {% if team_list_unavailable and not roster_phase_unavailable %}
+      <p class="source coverage">El listado nominal de equipos no está disponible
+        para esta entidad. Se muestran los agregados del padrón.</p>
+      {% endif %}
       {% if unassigned_finance %}
       <p class="source">
         {% if unassigned_finance == 1 %}
@@ -466,6 +635,7 @@ _VIEW = _TEMPLATES.from_string("""
       </details>
       {% endfor %}
     </section>
+    {% endif %}
     {% endif %}
     {% endif %}
   </main>

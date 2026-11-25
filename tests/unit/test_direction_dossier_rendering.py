@@ -1,6 +1,7 @@
 """Render verified sources, captured facts, and pending associations by scope."""
 
 import re
+from html import unescape
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 from uuid import uuid4
@@ -194,7 +195,9 @@ def test_dossier_renders_roster_age_and_unique_counts_with_phase_scoped_targets(
         sources=sources,
         permissions={"operations"},
     )
-    page = client.get(PATH, params={"tournament_id": tid, "edition_year": 2026})
+    page = client.get(
+        PATH, params={"tournament_id": tid, "edition_year": 2026, "view": "detalle"}
+    )
     assert page.status_code == 200
     assert "Totales del padrón para la edición" in page.text
     assert "Consultado 2026-11-18T12:36:00Z" in page.text
@@ -312,7 +315,9 @@ def test_dossier_finance_associations_expose_context_without_relabeling_document
         sources=sources,
         permissions={"operations", "finance"},
     )
-    page = client.get(PATH, params={"tournament_id": tid, "edition_year": 2026})
+    page = client.get(
+        PATH, params={"tournament_id": tid, "edition_year": 2026, "view": "detalle"}
+    )
     assert page.status_code == 200
     visit_detail = _article(page.text, "VINCULO-VISITA")
     assert _cell(visit_detail, "Fechas de los gastos") == "2027-01-09"
@@ -373,7 +378,7 @@ def test_dossier_photo_preview_requires_scope_evidence_and_only_links_protected_
         },
         permissions={"marketing", "media"},
     )
-    page = client.get(PATH, params={"edition_year": 2026})
+    page = client.get(PATH, params={"edition_year": 2026, "view": "detalle"})
     assert page.status_code == 200
     assert f'<img src="{PATH}/fotografias/{photo["id"]}?' in page.text
     assert "Clínica deportiva" in page.text
@@ -459,7 +464,9 @@ def test_attributed_expense_appears_once_without_whole_invoice_amount(
         }
     )
     monkeypatch.setattr(routes, "read_expense_lines", reader)
-    response = client.get(PATH, params={"tournament_id": tid, "edition_year": 2026})
+    response = client.get(
+        PATH, params={"tournament_id": tid, "edition_year": 2026, "view": "detalle"}
+    )
     assert response.status_code == 200
     assert "Liquidación de hotel" in response.text
     assert "Hospedaje" in response.text
@@ -524,7 +531,9 @@ def test_visit_report_link_and_evidenced_operator_transfer_stage(
         },
         permissions={"operations", "finance"},
     )
-    result = client.get(PATH, params={"tournament_id": tid, "edition_year": 2026})
+    result = client.get(
+        PATH, params={"tournament_id": tid, "edition_year": 2026, "view": "detalle"}
+    )
     assert result.status_code == 200
     assert f'<a href="/documentos/{report_id}">Ver informe en Gastos</a>' in result.text
     assert (
@@ -547,7 +556,9 @@ def test_visit_report_link_and_evidenced_operator_transfer_stage(
         "read_records",
         AsyncMock(return_value={"status": "available", "rows": [visit]}),
     )
-    page = client.get(PATH, params={"tournament_id": tid, "edition_year": 2026})
+    page = client.get(
+        PATH, params={"tournament_id": tid, "edition_year": 2026, "view": "detalle"}
+    )
     assert page.status_code == 200
     assert "Ver informe en Gastos" not in page.text
     assert f"/documentos/{report_id}" not in page.text
@@ -599,12 +610,257 @@ def test_entity_filter_explains_available_finance_without_entity(
     )
     assert "1 documento del torneo sin entidad asociada" in selected.text
     assert "Documentos consultados: 2" in selected.text
-    link = f"{PATH}?tournament_id={tid}&amp;edition_year=2026&amp;phase=estatal"
-    assert f'href="{link}"' in selected.text
-    tournament = client.get(PATH, params={"tournament_id": tid, "phase": "estatal"})
+
+    def open_unassigned(page):
+        match = re.search(r'<a href="([^"]*topic=unassigned_finance[^"]*)">', page.text)
+        assert match
+        result = client.get(unescape(match[1]))
+        assert result.is_success and result.request.url.params["view"] == "detalle"
+        return result
+
+    tournament = open_unassigned(selected)
+    assert tournament.request.url.params["tournament_id"] == tid
+    assert tournament.request.url.params["phase"] == "estatal"
+    edition_documents = open_unassigned(client.get(PATH, params={"entity": "Morelos"}))
+    assert "DOC-ESTATAL-SIN-ENTIDAD" in edition_documents.text
+    assert "DOC-NACIONAL-SIN-ENTIDAD" in edition_documents.text
     assert "DOC-ESTATAL-SIN-ENTIDAD" in tournament.text
     assert "DOC-NACIONAL-SIN-ENTIDAD" not in tournament.text
     national_filter = client.get(
         PATH, params={"entity": "Morelos", "phase": "nacional"}
     )
     assert "1 documento del torneo sin entidad asociada" in national_filter.text
+
+
+@pytest.mark.parametrize(
+    ("status", "summary", "numbers", "notice"),
+    [
+        ("available", {"teams": 132, "registrations": 1003}, ["1", "132", "1003"], ""),
+        (
+            "partial",
+            {"teams": 102, "registrations": 932},
+            ["1", "102", "932"],
+            "Cobertura parcial",
+        ),
+        ("empty", {"teams": 0, "registrations": 0}, ["0", "0", "0"], ""),
+        ("needs_link", None, [], "Padrón pendiente de vincular"),
+        ("unavailable", None, [], "no disponible"),
+    ],
+)
+def test_summary_counts_come_from_edition_aggregates(
+    dossier_client, monkeypatch, status, summary, numbers, notice
+):
+    client, tid = dossier_client
+    groups = (
+        [{"entity": "Jalisco", "category": "Juvenil", "gender": "femenil", **summary}]
+        if summary and summary["teams"]
+        else []
+    )
+    _stub_page(
+        monkeypatch,
+        records=[],
+        sources={
+            "entities": ["Jalisco", "Puebla"],
+            "registration": {
+                "source": "postgres_registration",
+                "status": status,
+                "edition_verified": status in {"available", "partial", "empty"},
+                "summary": summary,
+                "rows": groups,
+            },
+        },
+        permissions={"operations"},
+    )
+    response = client.get(PATH, params={"tournament_id": tid, "edition_year": 2026})
+    assert response.status_code == 200
+    assert re.findall(r"<strong>([0-9]+)</strong>", response.text) == numbers
+    if notice:
+        assert notice.casefold() in response.text.casefold()
+    assert "Aplicar filtros" not in response.text
+
+
+def test_finance_alert_and_drilldown_are_scoped_to_current_permissions(
+    dossier_client, monkeypatch
+):
+    client, tid = dossier_client
+
+    def permitted_sources(_session, **scope):
+        assert not scope["finance_allowed"]
+        return {
+            "registration": {
+                "source": "postgres_registration",
+                "status": "needs_link",
+                "rows": [],
+            },
+            "finance": {"source": "documentos", "status": "denied", "rows": []},
+        }
+
+    _stub_page(monkeypatch, records=[], sources={}, permissions={"operations"})
+    restricted = AsyncMock(side_effect=permitted_sources)
+    monkeypatch.setattr(routes, "load_dossier_sources", restricted)
+    base = {"tournament_id": tid, "edition_year": 2026}
+    for view in ("resumen", "entidades", "detalle"):
+        response = client.get(PATH, params={**base, "view": view})
+        assert response.status_code == 200
+        assert "topic=unassigned_finance" not in response.text
+        assert 'value="unassigned_finance"' not in response.text
+    direct = client.get(
+        PATH, params={**base, "view": "detalle", "topic": "unassigned_finance"}
+    )
+    assert direct.status_code in {403, 422}
+    routes.read_expense_lines.assert_not_awaited()
+
+
+def test_partial_pending_counts_link_to_matching_evidence(dossier_client, monkeypatch):
+    client, tid = dossier_client
+    _stub_page(
+        monkeypatch,
+        records=[],
+        sources={
+            "entities": ["Jalisco", "Puebla"],
+            "operations": {
+                "source": "tournament_soul_snapshot",
+                "status": "partial",
+                "rows": [
+                    {
+                        "label": "Acta pendiente de Jalisco",
+                        "entity": "Jalisco",
+                        "status": "pending",
+                    },
+                    {
+                        "label": "Acta confirmada de Jalisco",
+                        "entity": "Jalisco",
+                        "status": "documented",
+                    },
+                    {
+                        "label": "Acta pendiente de Puebla",
+                        "entity": "Puebla",
+                        "status": "pending",
+                    },
+                ],
+            },
+            "finance": {
+                "source": "documentos",
+                "status": "partial",
+                "rows": [
+                    {
+                        "id": str(uuid4()),
+                        "label": "Documento consultado",
+                        "edition_year": 2026,
+                    },
+                ],
+            },
+        },
+        permissions={"operations", "finance"},
+    )
+    monkeypatch.setattr(routes, "capture_permissions", AsyncMock(return_value=set()))
+    base = {"tournament_id": tid, "edition_year": 2026}
+    summary = client.get(PATH, params=base)
+    assert summary.status_code == 200
+    for topic, count in (("pending", 2), ("unassigned_finance", 1)):
+        alert = re.search(rf'<a href="[^"]+topic={topic}">([^<]+)</a>', summary.text)
+        assert alert and str(count) in alert[1] and "parcial" in alert[1].lower()
+
+    table = client.get(PATH, params={**base, "view": "entidades"})
+    assert table.status_code == 200
+    pending = re.search(
+        r'<a href="([^"]+topic=pending[^"]*entity=Jalisco[^"]*)"'
+        r"[^>]*>\s*([0-9]+)\s*</a>",
+        table.text,
+    )
+    assert pending and pending[2] == "1"
+    detail = client.get(unescape(pending[1]))
+    assert detail.status_code == 200
+    articles = _articles(detail.text)
+    assert len(articles) == 1
+    assert "Acta pendiente de Jalisco" in articles[0]
+
+
+@pytest.mark.parametrize("entity", ["Jalisco", "Entidad histórica sin homologar"])
+def test_historical_entity_link_opens_available_registration_breakdown(
+    dossier_client, monkeypatch, entity
+):
+    client, tid = dossier_client
+    _stub_page(
+        monkeypatch,
+        records=[],
+        permissions={"operations"},
+        sources={
+            "registration": {
+                "source": "SOUL",
+                "status": "partial",
+                "rows": [
+                    {
+                        "label": "Padrón operativo de la entidad",
+                        "entity": entity,
+                        "teams": 14,
+                        "registrations": None,
+                    }
+                ],
+            },
+        },
+    )
+    monkeypatch.setattr(
+        routes,
+        "load_dossier_registry",
+        AsyncMock(
+            return_value={"team_roster": {"status": "scope_missing", "rows": []}}
+        ),
+    )
+    table = client.get(PATH, params={"tournament_id": tid, "view": "entidades"})
+    link = re.search(rf'<a href="([^"]+)">{re.escape(entity)}</a>', table.text)
+    assert link
+    detail = client.get(unescape(link[1]))
+    assert detail.is_success and detail.request.url.params["topic"] == "registration"
+    assert detail.request.url.params["entity"] == entity
+    assert "14" in _article(detail.text, "Padrón operativo de la entidad")
+    assert "listado nominal" in detail.text.lower()
+
+
+def test_linked_payment_without_proof_remains_pending_only_for_finance(
+    dossier_client, monkeypatch
+):
+    client, tid = dossier_client
+    document_id = str(uuid4())
+    record = _record(
+        "financial_link", "finance", concept="uniformes", document_id=document_id
+    )
+    _stub_page(
+        monkeypatch,
+        records=[record],
+        permissions={"finance"},
+        sources={
+            "entities": ["Morelos"],
+            "finance": {
+                "source": "Payment Run",
+                "status": "available",
+                "rows": [
+                    {
+                        "id": document_id,
+                        "label": "Solicitud de prueba",
+                        "reference": "SOL-SIN-COMPROBANTE",
+                        "status": "payment_without_proof",
+                        "kind": "SOLICITUD",
+                        "edition_year": 2026,
+                        "phase": "estatal",
+                        "category": "Juvenil",
+                    }
+                ],
+            },
+        },
+    )
+    base = {"tournament_id": tid, "edition_year": 2026}
+    summary = client.get(PATH, params=base)
+    alert = re.search(r'<a href="([^"]*topic=pending[^"]*)">([^<]*)</a>', summary.text)
+    assert alert and "(1)" in alert[2]
+    detail = client.get(unescape(alert[1]))
+    article = _article(detail.text, "SOL-SIN-COMPROBANTE")
+    assert "Documentado" in article
+    assert "Pago registrado sin comprobante vigente" in article
+    table = client.get(PATH, params={**base, "view": "entidades"})
+    assert re.search(r'href="[^"]+topic=pending[^"]*entity=Morelos[^"]*"', table.text)
+    monkeypatch.setattr(routes, "read_domains", AsyncMock(return_value={"operations"}))
+    denied = client.get(unescape(alert[1]))
+    assert denied.is_success and "SOL-SIN-COMPROBANTE" not in denied.text
+    denied_summary = client.get(PATH, params=base)
+    assert "topic=pending" not in denied_summary.text
