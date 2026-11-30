@@ -32,7 +32,7 @@ class ControlSession:
         self.commits = 0
         self.rollbacks = 0
 
-    async def get(self, model, key):
+    async def get(self, model, key, **_options):
         return self.objects.get((model, key))
 
     def add(self, row):

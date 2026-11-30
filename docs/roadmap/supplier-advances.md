@@ -137,3 +137,24 @@ or approved silently.
 
 
 PR review corrections (2026-10-08): supplier advances are MXN only; creation, edits, invoice approval and bank postings fail closed without verified FX conversion. Supplier flags select supplier-transfer authorization thresholds independently of optional invoice number, urgency or free-form text. Invoice expenses are explicitly excluded from generic transfer COI exports because that path cannot represent the separate accrual/application/payment journals; those accounting events remain persisted, and a dedicated combined export is not included. One PDF upload creates one supporting attachment. New invoice submissions schedule the canonical Budget Control notification only after commit; browser replays do not schedule another notification.
+
+## Supplier invoice budget assignment — 2026-11-30
+
+Juan Pablo López Romero receives the budget task for invoices linked to a
+paid supplier advance. The single and bulk assignment routes require his
+active employee account and record the real actor. Budget uses the full
+invoice fiscal base. At zero payable balance, budget assignment recognizes
+the invoice and applies the advance in the same transaction. The invoice
+closes without a payment date or a further approval request. A smaller
+invoice leaves the unused advance balance open.
+
+A positive payable balance follows the configured approval route after
+budget assignment. For Operations this goes to Odilón when his position
+owns the route. Payment Run uses the approved remainder, with the full
+invoice recognized by the existing accounting service. This applies to
+linked invoice documents awaiting budget assignment at the time of use.
+
+Canon unchanged. The change uses the existing supplier invoice accounting
+owner, audit action, payment evidence and approval policy for payable
+amounts. The canonical documents describe those broader boundaries. The
+new decision at budget assignment is documented here.
