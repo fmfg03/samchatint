@@ -36,6 +36,7 @@ from .payment_run_service import configured_payment_run_payment_confirmer_ids
 
 ADVANCE_ACCOUNT = "1215-001-001"
 LIABILITY_ACCOUNT = "2120-002-099"
+SUPPLIER_INVOICE_BUDGET_ASSIGNEE_ID = UUID("e3d13040-2360-420f-98a1-516440ef63c3")
 RELEASED_STATES = {"rechazado", "cancelado"}
 POSTED_STATES = {"aprobado", "en_proceso_pago", "pagado", "cerrado"}
 
@@ -158,6 +159,16 @@ def can_submit_supplier_invoice(advance: Documento, actor: Empleado) -> bool:
     return (
         not getattr(actor, "impersonator_empleado_id", None)
         and str(actor.id).lower() in configured_payment_run_payment_confirmer_ids()
+    )
+
+
+def can_assign_supplier_invoice_budget(actor: Empleado) -> bool:
+    """Use Juan Pablo's active employee account for linked invoice decisions."""
+    actor_id: object = getattr(actor, "id", None)
+    return (
+        actor_id == SUPPLIER_INVOICE_BUDGET_ASSIGNEE_ID
+        and getattr(actor, "activo", False) is True
+        and not getattr(actor, "impersonator_empleado_id", None)
     )
 
 
@@ -292,7 +303,8 @@ async def submit_supplier_invoice(
     child.supplier_advance_applied = applied
     child.supplier_invoice_total = money(data["total"])
     await reserve_documento_cfdis_or_raise(session, child, actor)
-    await prepare_document_authorization_route(session, child)
+    if remainder > 0:
+        await prepare_document_authorization_route(session, child)
     session.add(
         Aprobacion(
             tipo_entidad="documento",
@@ -379,7 +391,7 @@ async def _existing(session, document, event):
 
 
 async def ensure_supplier_invoice_posting(session, *, documento):
-    """Recognize the full invoice and apply its advance at final approval.
+    """Recognize the full invoice and apply its advance at finalization.
 
     Tax mapping uses the existing canonical invoice preview, failing closed for
     missing accounts. No new fiscal-advance CFDI interpretation is introduced.
