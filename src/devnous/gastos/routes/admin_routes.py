@@ -32,6 +32,7 @@ from fastapi import (
     Depends,
     Form,
     HTTPException,
+    Header,
     File,
     UploadFile,
 )
@@ -42,6 +43,8 @@ from fastapi.responses import (
     RedirectResponse,
     FileResponse,
 )
+from itsdangerous import BadData, URLSafeTimedSerializer
+from pydantic import BaseModel, Field
 from sqlalchemy import select, and_, or_, func, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -150,6 +153,12 @@ from ..services.expense_accounting_cleanup_service import (
     normalize_cleanup_issue_type,
     resolve_default_cleanup_contra_cuenta,
     save_expense_cleanup,
+)
+from ..services.cleanup_charge_batch_service import (
+    MAX_CHARGE_BATCH_ROWS,
+    ChargeBatchConflict,
+    apply_charge_batch,
+    preview_charge_batch,
 )
 from ..services.cleanup_review_service import confirm_review, review_controls
 from ..services.access_control_service import explicit_tool_decision
@@ -25954,6 +25963,79 @@ def _check_cleanup_review_token(request: Request, submitted: str) -> None:
         raise HTTPException(status_code=403, detail="Formulario de revisión inválido.")
 
 
+class ChargeBatchPreviewRequest(BaseModel):
+    account_id: UUIDType
+    expense_ids: list[UUIDType] = Field(min_length=1, max_length=MAX_CHARGE_BATCH_ROWS)
+
+
+class ChargeBatchApplyRequest(BaseModel):
+    preview_token: str = Field(min_length=1)
+
+
+def _charge_batch_signer() -> URLSafeTimedSerializer:
+    secret = (os.getenv("SESSION_SECRET_KEY") or "").strip()
+    if not secret:
+        raise HTTPException(503, "La asignación por lote no está configurada.")
+    return URLSafeTimedSerializer(secret, salt="expense-cleanup-charge-batch-v1")
+
+
+async def _check_charge_batch_access(request, csrf, session, employee):
+    _check_cleanup_review_token(request, csrf)
+    for action in ("ver", "editar"):
+        if await explicit_tool_decision(
+            session, employee, "admin.gastos.limpieza", action
+        ) is False:
+            raise HTTPException(403, "Acceso a Limpieza Contable denegado.")
+
+
+@router.post("/admin/gastos/sin-cuenta-contable/cuenta-cargo/preview")
+async def cleanup_charge_batch_preview(
+    payload: ChargeBatchPreviewRequest,
+    request: Request,
+    x_cleanup_csrf: str = Header(default=""),
+    session: AsyncSession = Depends(get_db_session),
+    current_empleado: Empleado = require_admin_finanzas(),
+) -> JSONResponse:
+    await _check_charge_batch_access(request, x_cleanup_csrf, session, current_empleado)
+    try:
+        plan = await preview_charge_batch(
+            session,
+            actor_id=current_empleado.id,
+            account_id=payload.account_id,
+            expense_ids=payload.expense_ids,
+        )
+    except ChargeBatchConflict as exc:
+        raise HTTPException(409, str(exc)) from exc
+    token = _charge_batch_signer().dumps(plan)
+    return JSONResponse(
+        {"rows": plan["rows"], "account": plan["account"], "preview_token": token},
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+@router.post("/admin/gastos/sin-cuenta-contable/cuenta-cargo/apply")
+async def cleanup_charge_batch_apply(
+    payload: ChargeBatchApplyRequest,
+    request: Request,
+    x_cleanup_csrf: str = Header(default=""),
+    session: AsyncSession = Depends(get_db_session),
+    current_empleado: Empleado = require_admin_finanzas(),
+) -> JSONResponse:
+    await _check_charge_batch_access(request, x_cleanup_csrf, session, current_empleado)
+    try:
+        plan = _charge_batch_signer().loads(payload.preview_token, max_age=1800)
+    except BadData as exc:
+        raise HTTPException(409, "La vista previa venció o es inválida. Revísala de nuevo.") from exc
+    try:
+        receipt = await apply_charge_batch(
+            session, actor_id=current_empleado.id, plan=plan
+        )
+    except ChargeBatchConflict as exc:
+        await session.rollback()
+        raise HTTPException(409, str(exc)) from exc
+    return JSONResponse(receipt, headers={"Cache-Control": "no-store"})
+
+
 @router.get("/admin/gastos/sin-cuenta-contable", response_class=HTMLResponse)
 async def gastos_sin_cuenta_contable(
     request: Request,
@@ -26113,7 +26195,7 @@ async def gastos_sin_cuenta_contable(
                 "tipo": cuenta.tipo,
             }
         )
-    cuentas_json = json.dumps(cuentas_data)
+    cuentas_json = json.dumps(cuentas_data).replace("<", "\\u003c")
 
     # Prepare suggestions data for JSON (for pre-selection)
     suggestions_data = {}
@@ -26542,8 +26624,18 @@ async def gastos_sin_cuenta_contable(
                 '<span class="cleanup-pill cleanup-pill-warn">'
                 'La Merced · revisión contable solicitada</span>'
             )
+        charge_checkbox = ""
+        if (
+            document_origin_label == "Informe de gastos"
+            and getattr(gasto, "coi_estado", None) not in {"contabilizado", "reversar"}
+        ):
+            charge_checkbox = (
+                f'<input type="checkbox" class="cleanup-charge-row" value="{gasto.id}" '
+                f'aria-label="Seleccionar gasto {referencia_safe} para cuenta de cargo">'
+            )
         rows_html += f"""
         <tr id="row-{gasto.id}" class="{summary_class}">
+            <td>{charge_checkbox}</td>
             <td>
                 <strong>{referencia_safe}</strong><br>
                 <span class="cleanup-origin">{document_origin_safe}</span><br>
@@ -26566,7 +26658,7 @@ async def gastos_sin_cuenta_contable(
         </tr>
         <tr id="{detail_id}" class="cleanup-detail-row"
             style="display:{detail_display};">
-            <td colspan="12">
+            <td colspan="13">
                 <div class="cleanup-detail-panel">
                     <div class="cleanup-detail-head">
                         <div>
@@ -26747,7 +26839,7 @@ async def gastos_sin_cuenta_contable(
         else "No hay gastos pendientes de preparación COI"
     )
     empty_cleanup_row = (
-        '<tr><td colspan="12" style="text-align: center; padding: 40px;">'
+        '<tr><td colspan="13" style="text-align: center; padding: 40px;">'
         f"{empty_cleanup_message}</td></tr>"
     )
 
@@ -26756,6 +26848,7 @@ async def gastos_sin_cuenta_contable(
     <html>
     <head>
         <title>Limpieza contable - Admin</title>
+        <script src="/static/js/cleanup_charge_batch.js" defer></script>
         <style>
             {_admin_workspace_styles("1760px", layout="data")}
             .status-banner {{
@@ -26793,6 +26886,8 @@ async def gastos_sin_cuenta_contable(
                 gap:12px;
                 flex-wrap:wrap;
             }}
+            #cleanup-charge-batch [hidden] {{ display: none !important; }}
+            #cleanup-charge-batch select {{ max-width: 24rem; width: 100%; }}
             .toolbar-actions {{
                 display:flex;
                 gap:10px;
@@ -27259,6 +27354,31 @@ async def gastos_sin_cuenta_contable(
                     {bi_context_html}
                 </section>
 
+                <section id="cleanup-charge-batch" class="surface"
+                    data-actor="{escape(str(current_empleado.id), quote=True)}"
+                    data-csrf="{escape(_cleanup_review_token(request), quote=True)}"
+                    data-max-rows="{MAX_CHARGE_BATCH_ROWS}">
+                    <div class="section-head">
+                        <div>
+                            <h2>Asignar cuenta a seleccionados</h2>
+                            <div id="cleanup-charge-count" class="section-note" aria-live="polite"></div>
+                        </div>
+                    </div>
+                    <div class="toolbar-actions">
+                        <label for="cleanup-charge-search">Cuenta de cargo</label>
+                        <input id="cleanup-charge-search" type="search" autocomplete="off"
+                               placeholder="Buscar por código o nombre" />
+                        <select id="cleanup-charge-account" aria-label="Cuenta de cargo elegida"></select>
+                        <a href="/admin/cuentas-contables">Catálogo contable</a>
+                        <button id="cleanup-charge-preview" type="button" class="button" disabled>Revisar selección</button>
+                        <button id="cleanup-charge-clear" type="button" class="button secondary" disabled>Limpiar selección</button>
+                    </div>
+                    <p id="cleanup-charge-message" role="status"></p>
+                    <div id="cleanup-charge-results" class="table-shell" hidden></div>
+                    <button id="cleanup-charge-apply" type="button" class="button" hidden>Confirmar asignación</button>
+                    <a id="cleanup-charge-refresh" class="button secondary" href="" hidden>Actualizar bandeja</a>
+                </section>
+
                 <section class="surface">
                     <div class="section-head">
                         <div>
@@ -27271,6 +27391,7 @@ async def gastos_sin_cuenta_contable(
                         <table>
                             <thead>
                                 <tr>
+                                    <th>Seleccionar</th>
                                     <th>Referencia</th>
                                     <th>Referencia Operaciones</th>
                                     <th>Fecha</th>
