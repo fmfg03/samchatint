@@ -231,8 +231,9 @@ async def test_marker_and_confirmation_render_in_real_cleanup_page(monkeypatch):
         issue="review",
         focus_expense_id=None,
         document_id=None,
-        current_empleado=SimpleNamespace(),
+        current_empleado=SimpleNamespace(id=uuid4()),
     )
+    assert 'class="cleanup-charge-row"' not in html
     assert "O-26001239" in html
     assert "325" in html
     assert "La Merced · revisión contable solicitada" in html
