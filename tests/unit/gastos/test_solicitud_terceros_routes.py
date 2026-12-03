@@ -754,11 +754,11 @@ def test_quick_expense_cfdi_autofill_keeps_xml_total_as_authority():
 
     assert "if (concepto && payload.concepto)" not in script
     assert "CFDI leido. Se precargaron fecha, folio, montos e impuestos" in script
-    assert "if (total && payload.total !== undefined)" in script
+    assert "if (total && payload.total !== undefined" in script
     assert "total.value = payload.total" in script
     assert "tipInput" in script
     assert "&& (!subtotal || !subtotal.value)" not in script
-    assert script.count("formData.append(sourceInput.name, sourceInput.files[0]);") == 1
+    assert script.count("formData.append(source.name, file);") == 1
 
 
 def test_comprobante_pago_attachment_is_registered_atomically_with_payment() -> None:
@@ -830,8 +830,9 @@ def test_quick_expense_form_exposes_no_deducible_action() -> None:
     assert "No deducible" in quick_form
     assert ".quick-no-deducible-btn.active" in source
     assert "numeroFactura.value = 'no facturable'" in source
-    assert "cfdiXml.value = ''" in source
-    assert "cfdiPdf.value = ''" in source
+    assert "function clearCfdiSelection()" in source
+    assert "[cfdiXml, cfdiPdf].filter" in source
+    assert "selected.forEach(el => {{ el.value = ''; }})" in source
     assert "clearNoDeducibleIfCfdiSelected" in source
     assert "normalize(numeroFactura.value) === 'no facturable'" in source
     assert "aria-pressed" in source

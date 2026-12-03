@@ -863,6 +863,132 @@ def render_proveedor_bank_preview_script(
     """
 
 
+_CFDI_AUTOFILL_SCRIPT = """
+            function trackAutofillFields(entries) {
+                const fields = entries.filter(([field]) => field);
+                const edited = new Set();
+                const replacements = new Map();
+                let writing = false;
+
+                for (const [field] of fields) {
+                    const markEdited = () => {
+                        if (!writing) edited.add(field);
+                    };
+                    field.addEventListener('input', markEdited);
+                    field.addEventListener('change', markEdited);
+                }
+
+                return {
+                    canFill(field) {
+                        return Boolean(field && !edited.has(field));
+                    },
+                    apply(fill) {
+                        const previous = fields.map(([field]) => field.value);
+                        writing = true;
+                        try {
+                            fill();
+                            fields.forEach(([field], index) => {
+                                if (field.value !== previous[index]) {
+                                    replacements.set(field, {
+                                        previous: previous[index],
+                                        filled: field.value
+                                    });
+                                }
+                            });
+                        } finally {
+                            writing = false;
+                        }
+                    },
+                    restore() {
+                        if (replacements.size === 0) return;
+                        const targets = fields.map(([field]) => {
+                            const replacement = replacements.get(field);
+                            if (replacement && field.value !== replacement.filled) {
+                                edited.add(field);
+                            }
+                            return replacement && !edited.has(field)
+                                ? replacement.previous
+                                : field.value;
+                        });
+                        writing = true;
+                        try {
+                            fields.forEach(([field, events], index) => {
+                                if (field.value === targets[index]) return;
+                                field.value = targets[index];
+                                events.forEach((type) => {
+                                    field.dispatchEvent(new Event(type, { bubbles: true }));
+                                });
+                            });
+                        } finally {
+                            writing = false;
+                            replacements.clear();
+                        }
+                    }
+                };
+            }
+
+            function watchCfdiAutofill({
+                apiUrl, xmlInput, pdfInput, notice, advance, clear, fill, success
+            }) {
+                let activeFile = null;
+                let request = null;
+
+                function showNotice(message = '', isError = false) {
+                    if (!notice) return;
+                    notice.hidden = !message;
+                    notice.textContent = message;
+                    notice.classList.toggle('warn', isError);
+                    notice.classList.toggle('info', !isError);
+                }
+
+                async function update() {
+                    const source = xmlInput?.files.length ? xmlInput : pdfInput;
+                    const file = advance?.checked ? null : source?.files[0] || null;
+                    if (file === activeFile) return;
+                    activeFile = file;
+                    request?.abort();
+                    clear();
+                    showNotice();
+                    if (!file) return;
+
+                    request = new AbortController();
+                    const { signal } = request;
+                    const formData = new FormData();
+                    formData.append(source.name, file);
+                    showNotice('Leyendo CFDI para precargar campos…');
+
+                    try {
+                        const response = await fetch(apiUrl, {
+                            method: 'POST',
+                            body: formData,
+                            headers: { Accept: 'application/json' },
+                            signal
+                        });
+                        const payload = await response.json();
+                        if (signal.aborted) return;
+                        if (!response.ok || !payload.ok) {
+                            showNotice(
+                                payload.error || 'No se pudo leer el CFDI para precargar campos.',
+                                true
+                            );
+                            return;
+                        }
+                        fill(payload.data || {});
+                        showNotice(success);
+                    } catch (_error) {
+                        if (!signal.aborted) {
+                            showNotice('No se pudo leer el CFDI para precargar campos.', true);
+                        }
+                    }
+                }
+
+                [xmlInput, pdfInput, advance].forEach((input) => {
+                    input?.addEventListener('change', update);
+                });
+            }
+"""
+
+
 def render_cfdi_solicitud_terceros_autofill_script(
     *,
     api_url: str = "/api/documentos/cfdi-autofill",
@@ -893,126 +1019,50 @@ def render_cfdi_solicitud_terceros_autofill_script(
                 {json.dumps(numero_factura_id)}
             );
             const notice = document.getElementById({json.dumps(notice_id)});
-            let autofillRequestId = 0;
-
-            function hideNotice() {{
-                if (!notice) return;
-                notice.hidden = true;
-                notice.textContent = '';
-                notice.classList.remove('warn');
-                notice.classList.add('info');
-            }}
-
-            function showNotice(message, isError) {{
-                if (!notice) return;
-                notice.hidden = false;
-                notice.textContent = message;
-                notice.classList.toggle('warn', !!isError);
-                notice.classList.toggle('info', !isError);
-            }}
+            const proveedorSelect = document.getElementById('proveedor_cliente_id');
+            const advance = document.getElementById('is_supplier_advance');
+            {_CFDI_AUTOFILL_SCRIPT}
+            const fields = trackAutofillFields([
+                [proveedorSearch, ['input']],
+                [proveedorSelect, ['change']],
+                [currencySelect, ['change']],
+                [montoDisplay, ['input', 'blur']],
+                [numeroFactura, []]
+            ]);
 
             function applyAutofill(payload) {{
                 const proveedorQuery = payload.emisor_nombre || payload.emisor_rfc;
-                if (proveedorSearch && proveedorQuery) {{
+                if (
+                    fields.canFill(proveedorSearch)
+                    && (!proveedorSelect || fields.canFill(proveedorSelect))
+                    && proveedorQuery
+                ) {{
                     proveedorSearch.value = proveedorQuery;
-                    proveedorSearch.dispatchEvent(
-                        new Event('input', {{ bubbles: true }})
-                    );
+                    proveedorSearch.dispatchEvent(new Event('input', {{ bubbles: true }}));
                 }}
-                if (currencySelect && payload.currency) {{
+                if (fields.canFill(currencySelect) && payload.currency) {{
                     const wanted = String(payload.currency || 'MXN').toUpperCase();
-                    const option = Array.from(currencySelect.options).find(
-                        function(opt) {{
-                            return String(opt.value || '').toUpperCase() === wanted;
-                        }}
-                    );
-                    if (option) {{
-                        currencySelect.value = option.value;
-                        currencySelect.dispatchEvent(
-                            new Event('change', {{ bubbles: true }})
-                        );
+                    if (Array.from(currencySelect.options).some(option => option.value === wanted)) {{
+                        currencySelect.value = wanted;
+                        currencySelect.dispatchEvent(new Event('change', {{ bubbles: true }}));
                     }}
                 }}
-                if (montoDisplay && payload.monto) {{
+                if (fields.canFill(montoDisplay) && payload.monto) {{
                     montoDisplay.value = payload.monto;
-                    montoDisplay.dispatchEvent(
-                        new Event('input', {{ bubbles: true }})
-                    );
-                    montoDisplay.dispatchEvent(
-                        new Event('blur', {{ bubbles: true }})
-                    );
+                    montoDisplay.dispatchEvent(new Event('input', {{ bubbles: true }}));
+                    montoDisplay.dispatchEvent(new Event('blur', {{ bubbles: true }}));
                 }}
-                if (numeroFactura && payload.numero_factura) {{
+                if (fields.canFill(numeroFactura) && payload.numero_factura) {{
                     numeroFactura.value = payload.numero_factura;
                 }}
             }}
 
-            async function requestAutofill(sourceInput, otherInput, preferXml) {{
-                const advance = document.getElementById("is_supplier_advance");
-                if (advance && advance.checked) {{ hideNotice(); return; }}
-                if (!sourceInput || !sourceInput.files || !sourceInput.files.length) {{
-                    hideNotice();
-                    return;
-                }}
-                if (
-                    preferXml
-                    && otherInput
-                    && otherInput.files
-                    && otherInput.files.length
-                ) {{
-                    return;
-                }}
-
-                const requestId = ++autofillRequestId;
-                const formData = new FormData();
-                formData.append(sourceInput.name, sourceInput.files[0]);
-
-                showNotice('Leyendo CFDI para precargar campos…', false);
-
-                try {{
-                    const response = await fetch(apiUrl, {{
-                        method: 'POST',
-                        body: formData,
-                        headers: {{ Accept: 'application/json' }},
-                    }});
-                    const payload = await response.json();
-                    if (requestId !== autofillRequestId) {{
-                        return;
-                    }}
-                    if (!response.ok || !payload.ok) {{
-                        const errMsg = (
-                            payload.error
-                            || 'No se pudo leer el CFDI para precargar campos.'
-                        );
-                        showNotice(errMsg, true);
-                        return;
-                    }}
-                    if (advance && advance.checked) {{ hideNotice(); return; }}
-                    applyAutofill(payload.data || {{}});
-                    showNotice(
-                        'Campos precargados desde el CFDI. Revise antes de enviar.',
-                        false
-                    );
-                }} catch (_err) {{
-                    if (requestId === autofillRequestId) {{
-                        showNotice(
-                            'No se pudo leer el CFDI para precargar campos.',
-                            true
-                        );
-                    }}
-                }}
-            }}
-
-            if (xmlInput) {{
-                xmlInput.addEventListener('change', function() {{
-                    requestAutofill(xmlInput, pdfInput, false);
-                }});
-            }}
-            if (pdfInput) {{
-                pdfInput.addEventListener('change', function() {{
-                    requestAutofill(pdfInput, xmlInput, true);
-                }});
-            }}
+            watchCfdiAutofill({{
+                apiUrl, xmlInput, pdfInput, notice, advance,
+                clear: fields.restore,
+                fill: (payload) => fields.apply(() => applyAutofill(payload)),
+                success: 'Campos precargados desde el CFDI. Revise antes de enviar.'
+            }});
         }})();
     </script>
     """
@@ -1055,7 +1105,13 @@ def render_cfdi_quick_expense_autofill_script(
             const tipInput = document.getElementById({json.dumps(tip_input_id)});
             const tipColumns = Array.from(document.querySelectorAll('.quick-tip-col'));
             const notice = document.getElementById({json.dumps(notice_id)});
-            let autofillRequestId = 0;
+            {_CFDI_AUTOFILL_SCRIPT}
+            const monetaryFields = [subtotal, descuento, impuestosYRetenciones];
+            const fields = trackAutofillFields([
+                [fecha, []],
+                [numeroFactura, []],
+                ...monetaryFields.map((field) => [field, []])
+            ]);
             let xmlTotal = null;
             let fiscalTotalMissing = false;
 
@@ -1133,42 +1189,27 @@ def render_cfdi_quick_expense_autofill_script(
                 if (el) el.addEventListener('change', syncTipVisibility);
             }});
 
-            function hideNotice() {{
-                if (!notice) return;
-                notice.hidden = true;
-                notice.textContent = '';
-                notice.classList.remove('warn');
-                notice.classList.add('info');
-            }}
-
-            function showNotice(message, isError) {{
-                if (!notice) return;
-                notice.hidden = false;
-                notice.textContent = message;
-                notice.classList.toggle('warn', !!isError);
-                notice.classList.toggle('info', !isError);
-            }}
-
             function applyAutofill(payload) {{
-                if (fecha && payload.fecha) {{
+                if (fields.canFill(fecha) && payload.fecha) {{
                     fecha.value = payload.fecha;
                 }}
-                if (numeroFactura && payload.numero_factura) {{
+                if (fields.canFill(numeroFactura) && payload.numero_factura) {{
                     numeroFactura.value = payload.numero_factura;
                 }}
-                if (subtotal && payload.subtotal !== undefined) {{
+                if (fields.canFill(subtotal) && payload.subtotal !== undefined) {{
                     subtotal.value = payload.subtotal;
                 }}
-                if (descuento && payload.descuento !== undefined) {{
+                if (fields.canFill(descuento) && payload.descuento !== undefined) {{
                     descuento.value = payload.descuento;
                 }}
                 if (
-                    impuestosYRetenciones
+                    fields.canFill(impuestosYRetenciones)
                     && payload.impuestos_y_retenciones !== undefined
                 ) {{
                     impuestosYRetenciones.value = payload.impuestos_y_retenciones;
                 }}
-                if (total && payload.total !== undefined) {{
+                if (total && payload.total !== undefined
+                    && monetaryFields.filter(Boolean).every(fields.canFill)) {{
                     fiscalTotalMissing = payload.total === '';
                     xmlTotal = fiscalTotalMissing ? null : money(payload.total);
                     total.value = payload.total;
@@ -1176,69 +1217,17 @@ def render_cfdi_quick_expense_autofill_script(
                 syncTipVisibility();
             }}
 
-            async function requestAutofill(sourceInput, otherInput, deferToOther) {{
-                if (!sourceInput || !sourceInput.files || !sourceInput.files.length) {{
-                    hideNotice();
-                    return;
-                }}
-                if (
-                    deferToOther
-                    && otherInput
-                    && otherInput.files
-                    && otherInput.files.length
-                ) {{
-                    return;
-                }}
-
-                const requestId = ++autofillRequestId;
-                const formData = new FormData();
-                formData.append(sourceInput.name, sourceInput.files[0]);
-
-                showNotice('Leyendo CFDI para precargar campos…', false);
-
-                try {{
-                    const response = await fetch(apiUrl, {{
-                        method: 'POST',
-                        body: formData,
-                        headers: {{ Accept: 'application/json' }},
-                    }});
-                    const payload = await response.json();
-                    if (requestId !== autofillRequestId) {{
-                        return;
-                    }}
-                    if (!response.ok || !payload.ok) {{
-                        const errMsg = (
-                            payload.error
-                            || 'No se pudo leer el CFDI para precargar campos.'
-                        );
-                        showNotice(errMsg, true);
-                        return;
-                    }}
-                    applyAutofill(payload.data || {{}});
-                    showNotice(
-                        'CFDI leido. Se precargaron fecha, folio, montos e impuestos; capture/revise la descripcion.',
-                        false
-                    );
-                }} catch (_err) {{
-                    if (requestId === autofillRequestId) {{
-                        showNotice(
-                            'No se pudo leer el CFDI para precargar campos.',
-                            true
-                        );
-                    }}
-                }}
-            }}
-
-            if (xmlInput) {{
-                xmlInput.addEventListener('change', function() {{
-                    requestAutofill(xmlInput, pdfInput, false);
-                }});
-            }}
-            if (pdfInput) {{
-                pdfInput.addEventListener('change', function() {{
-                    requestAutofill(pdfInput, xmlInput, true);
-                }});
-            }}
+            watchCfdiAutofill({{
+                apiUrl, xmlInput, pdfInput, notice,
+                clear() {{
+                    fields.restore();
+                    xmlTotal = null;
+                    fiscalTotalMissing = false;
+                    updateTotal();
+                }},
+                fill: (payload) => fields.apply(() => applyAutofill(payload)),
+                success: 'CFDI leido. Se precargaron fecha, folio, montos e impuestos; capture/revise la descripcion.'
+            }});
 
             syncTipVisibility();
         }})();
@@ -1292,6 +1281,7 @@ def render_materialidades_file_picker_script(
             const emptyEl = document.getElementById({json.dumps(empty_id)});
             const selectedFiles = [];
             const previewUrls = [];
+            let submitting = false;
 
             function clearPreviewUrls() {{
                 previewUrls.splice(0).forEach(function(url) {{
@@ -1368,10 +1358,14 @@ def render_materialidades_file_picker_script(
                     removeBtn.type = 'button';
                     removeBtn.className = 'button secondary st-materialidades-remove';
                     removeBtn.textContent = 'Quitar';
+                    removeBtn.setAttribute('aria-label', 'Quitar ' + filename);
+                    removeBtn.disabled = submitting;
                     removeBtn.addEventListener('click', function() {{
+                        if (submitting) return;
                         selectedFiles.splice(index, 1);
                         renderList();
                         syncHiddenInput();
+                        (listEl.querySelectorAll('button')[index] || picker).focus();
                     }});
 
                     if (previewLink) {{
@@ -1415,8 +1409,17 @@ def render_materialidades_file_picker_script(
 
             const form = picker ? picker.closest('form') : null;
             if (form) {{
-                form.addEventListener('submit', function() {{
+                form.addEventListener('submit', function(event) {{
                     syncHiddenInput();
+                    queueMicrotask(function() {{
+                        if (event.defaultPrevented) return;
+                        submitting = true;
+                        listEl?.querySelectorAll('button').forEach(button => button.disabled = true);
+                    }});
+                }});
+                window.addEventListener('pageshow', function() {{
+                    submitting = false;
+                    listEl?.querySelectorAll('button').forEach(button => button.disabled = false);
                 }});
             }}
 

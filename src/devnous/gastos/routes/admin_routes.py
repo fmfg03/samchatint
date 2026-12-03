@@ -9987,8 +9987,11 @@ def _render_payment_run_items(
                 else ""
             )
             proof_html = f"""
-                <form {form_attributes} method="POST" enctype="multipart/form-data" action="{proof_action}" style="display:grid;gap:8px;min-width:220px;">
+                <form data-payment-proof-entry {form_attributes} method="POST" enctype="multipart/form-data" action="{proof_action}" style="display:grid;gap:8px;min-width:220px;">
                     <input type="file" name="comprobante_pago" data-payment-proof-file required>
+                    <button class="button secondary" type="button" data-payment-proof-remove hidden>
+                        Quitar
+                    </button>
                     {effective_date_html}
                     <input name="payment_proof_resolution_reason" data-payment-proof-resolution-reason placeholder="Motivo si se resuelve un conflicto detectado">
                     <small data-payment-proof-review style="color:#475569;"></small>
@@ -10261,7 +10264,7 @@ async def admin_finance_payment_run(
             .payment-run-tab:hover {{ background:#f1f5f9; color:#0f172a; }}
             .payment-run-tab:focus-visible {{ outline:3px solid #2563eb; outline-offset:2px; }}
             .payment-run-tab[aria-current="page"] {{ background:#e0f2fe; color:#075985; box-shadow:inset 0 -3px 0 #0284c7; }}
-            .payment-run-view[hidden] {{ display:none !important; }}
+            .payment-run-view[hidden], [data-payment-proof-remove][hidden] {{ display:none !important; }}
         </style>
     </head>
     <body>
@@ -10313,6 +10316,7 @@ async def admin_finance_payment_run(
                     <div style="font-weight:800;color:#0f172a;">Carga por lote de comprobantes</div>
                     <div style="font-size:13px;color:#475569;">Selecciona las solicitudes abajo. Después elige los archivos y asigna cada uno a su solicitud. Esta operación marca como pagadas únicamente las solicitudes confirmadas.</div>
                     <input id="payment-proof-files" type="file" name="comprobantes_pago" multiple required>
+                    <ul id="payment-proof-file-list" aria-label="Comprobantes seleccionados" hidden></ul>
                     <label style="display:flex;gap:8px;align-items:center;font-size:13px;color:#334155;"><input id="payment-proof-apply-one" type="checkbox" name="apply_one_to_all" value="true"> Aplicar un solo testigo a todas las solicitudes seleccionadas</label>
                     <div id="payment-proof-selected-inputs"></div>
                     <div id="payment-proof-form-error" role="alert" aria-live="polite" style="display:none;color:#b91c1c;font-size:13px;font-weight:700;"></div>
@@ -10325,6 +10329,10 @@ async def admin_finance_payment_run(
                     var files = document.getElementById('payment-proof-files');
                     var applyOne = document.getElementById('payment-proof-apply-one');
                     var mapping = document.getElementById('payment-proof-mapping');
+                    var fileList = document.getElementById('payment-proof-file-list');
+                    var uploads = [];
+                    var mappingRows = new Map();
+                    var reviewRequests = new WeakMap();
                     var form = document.getElementById('payment-run-bulk-proof-form');
                     var selectedInputs = document.getElementById('payment-proof-selected-inputs');
                     var formError = document.getElementById('payment-proof-form-error');
@@ -10351,9 +10359,15 @@ async def admin_finance_payment_run(
                     function showStatus(message) {{ formStatus.textContent = message || ''; formStatus.style.display = message ? 'block' : 'none'; }}
                     function setBusy(busy, selectedRows) {{
                         files.disabled = busy; applyOne.disabled = busy; submitButton.disabled = busy;
+                        fileList.querySelectorAll('button').forEach(function (button) {{ button.disabled = busy; }});
                         selectedRows.forEach(function (checkbox) {{ checkbox.disabled = busy || Boolean(acceptedDocumentIds[checkbox.value]) || Boolean(uncertainDocumentIds[checkbox.value]); }});
                     }}
                     function reviewProof(documentId, file, dateInput, target) {{
+                        var request = {{}};
+                        reviewRequests.set(target, request);
+                        function isCurrent() {{
+                            return reviewRequests.get(target) === request;
+                        }}
                         target.dataset.reviewStatus = 'checking';
                         target.textContent = 'Validando comprobante...';
                         target.style.color = '#92400e';
@@ -10361,7 +10375,11 @@ async def admin_finance_payment_run(
                         fetch('/admin/finanzas/payment-run/documentos/' + encodeURIComponent(documentId) + '/comprobante-pago/revision', {{ method: 'POST', body: body }})
                             .then(function(response) {{ return response.ok ? response.json() : Promise.reject(); }})
                             .then(function(review) {{
-                                if (review.detected_date && !dateInput.value) dateInput.value = review.detected_date;
+                                if (!isCurrent()) return;
+                                if (review.detected_date && !dateInput.value && !dateInput.dataset.manualDate) {{
+                                    dateInput.value = review.detected_date;
+                                    dateInput.dataset.detectedDate = review.detected_date;
+                                }}
                                 var labels = {{ match: 'Coincide', revision_required: 'Revisión requerida', conflict: 'Conflicto' }};
                                 var detectedAmount = review.detected_amount ? review.detected_amount + ' ' + (review.detected_currency || '') : 'No detectado';
                                 var expectedAmount = review.expected_amount ? review.expected_amount + ' ' + (review.expected_currency || '') : 'No disponible';
@@ -10370,85 +10388,207 @@ async def admin_finance_payment_run(
                                 target.dataset.reviewStatus = review.status;
                                 target.style.color = review.status === 'conflict' ? '#b91c1c' : (review.status === 'match' ? '#166534' : '#92400e');
                             }})
-                            .catch(function() {{ target.dataset.reviewStatus = 'revision_required'; target.textContent = 'Revisión requerida: no fue posible analizar este comprobante ahora.'; target.style.color = '#92400e'; }});
+                            .catch(function() {{
+                                if (!isCurrent()) return;
+                                target.dataset.reviewStatus = 'revision_required';
+                                target.textContent = 'Revisión requerida: no fue posible analizar este comprobante ahora.';
+                                target.style.color = '#92400e';
+                            }});
                     }}
-                    function reviewSingleProof(singleForm, singleFile) {{
-                        var singleDate = singleForm.querySelector('[data-payment-proof-effective-date]');
-                        var singleReview = singleForm.querySelector('[data-payment-proof-review]');
-                        if (!singleDate || !singleReview || !singleFile.files || !singleFile.files[0]) return;
-                        reviewProof(singleForm.getAttribute('data-documento-id'), singleFile.files[0], singleDate, singleReview);
-                    }}
-                    function validateSingleProofSubmit(singleForm, event) {{
-                        var singleReview = singleForm.querySelector('[data-payment-proof-review]');
+                    function updateSingleProof(singleForm, input) {{
+                        var file = input.files[0];
+                        var remove = singleForm.querySelector('[data-payment-proof-remove]');
+                        remove.hidden = !file;
+                        if (file) remove.setAttribute('aria-label', 'Quitar ' + file.name);
+                        if (!singleForm.hasAttribute('data-payment-proof-form')) return;
+                        var dateInput = singleForm.querySelector('[data-payment-proof-effective-date]');
+                        var review = singleForm.querySelector('[data-payment-proof-review]');
                         var reason = singleForm.querySelector('[data-payment-proof-resolution-reason]');
-                        if (!singleReview) return;
-                        if (singleReview.dataset.reviewStatus === 'checking') {{
-                            event.preventDefault(); singleReview.textContent = 'Espera a que termine la validación del comprobante.'; return;
+                        reviewRequests.delete(review);
+                        delete review.dataset.reviewStatus;
+                        review.textContent = '';
+                        if (dateInput.dataset.detectedDate && dateInput.value === dateInput.dataset.detectedDate) {{
+                            dateInput.value = dateInput.defaultValue;
                         }}
-                        if (singleReview.dataset.reviewStatus === 'conflict' && !(reason && reason.value.trim())) {{
-                            event.preventDefault(); singleReview.textContent += ' Captura el motivo de resolución antes de confirmar.';
+                        delete dateInput.dataset.detectedDate;
+                        reason.value = '';
+                        if (file) reviewProof(singleForm.getAttribute('data-documento-id'), file, dateInput, review);
+                    }}
+                    function lockSingleProof(singleForm, event) {{
+                        var input = singleForm.querySelector('[data-payment-proof-file]');
+                        var review = singleForm.querySelector('[data-payment-proof-review]');
+                        var reason = singleForm.querySelector('[data-payment-proof-resolution-reason]');
+                        if (!input.files.length || singleForm.dataset.submitting) {{
+                            event.preventDefault();
+                            return;
                         }}
+                        if (review.dataset.reviewStatus === 'checking') {{
+                            event.preventDefault();
+                            review.textContent = 'Espera a que termine la validación del comprobante.';
+                            return;
+                        }}
+                        if (review.dataset.reviewStatus === 'conflict' && !reason.value.trim()) {{
+                            event.preventDefault();
+                            review.textContent += ' Captura el motivo de resolución antes de confirmar.';
+                            return;
+                        }}
+                        singleForm.dataset.submitting = 'true';
+                        singleForm.querySelector('[data-payment-proof-remove]').disabled = true;
                     }}
                     function defaultPaymentDate(documentId) {{
                         var input = document.querySelector('[data-payment-date-document="' + documentId + '"]');
-                        return input ? input.value : '';
+                        return input ? input.defaultValue : '';
                     }}
-                    function refresh() {{
-                        var selectedRows = selected();
-                        var selectedOptions = selectedRows.map(function (input) {{ return {{ value: input.value, label: input.getAttribute('data-reference') || input.value }}; }});
-                        var uploads = Array.prototype.slice.call(files.files || []);
-                        mapping.innerHTML = '';
-                        if (!uploads.length) return;
-                        if (!selectedOptions.length) {{ mapping.textContent = 'Selecciona al menos una solicitud de la tabla.'; return; }}
-                        if (applyOne.checked) {{
-                            if (uploads.length !== 1) {{ mapping.textContent = 'Para aplicar un comprobante a varias solicitudes selecciona un solo archivo.'; return; }}
-                            mapping.textContent = uploads[0].name + ' se aplicará a ' + selectedOptions.length + ' solicitud(es) seleccionada(s).';
-                            selectedOptions.forEach(function (option) {{
-                                var row = document.createElement('label'); row.style.cssText = 'display:grid;grid-template-columns:minmax(180px,1fr) minmax(180px,1fr);gap:10px;align-items:center;font-size:13px;color:#334155;';
-                                row.setAttribute('data-payment-proof-document-id', option.value);
-                                var name = document.createElement('span'); name.textContent = 'Fecha efectiva: ' + option.label;
-                                var input = document.createElement('input'); input.type = 'date'; input.name = 'effective_payment_dates'; input.required = true; input.value = defaultPaymentDate(option.value);
-                                var reason = document.createElement('input'); reason.name = 'payment_proof_resolution_reasons'; reason.dataset.paymentProofResolutionReason = 'true'; reason.placeholder = 'Motivo si se resuelve un conflicto';
-                                var review = document.createElement('small'); review.dataset.paymentProofReview = 'true'; review.style.gridColumn = '1 / -1';
-                                row.appendChild(name); row.appendChild(input); row.appendChild(reason); row.appendChild(review); mapping.appendChild(row);
-                                reviewProof(option.value, uploads[0], input, review);
+                    function syncFiles() {{
+                        var transfer = new DataTransfer();
+                        uploads.forEach(function (file) {{ transfer.items.add(file); }});
+                        files.files = transfer.files;
+                        fileList.replaceChildren();
+                        fileList.hidden = !uploads.length;
+                        uploads.forEach(function (file, index) {{
+                            var row = document.createElement('li');
+                            var name = document.createElement('span');
+                            var remove = document.createElement('button');
+                            name.textContent = file.name + ' ';
+                            remove.type = 'button';
+                            remove.className = 'button secondary';
+                            remove.textContent = 'Quitar';
+                            remove.setAttribute('aria-label', 'Quitar archivo ' + (index + 1) + ': ' + file.name);
+                            remove.addEventListener('click', function () {{
+                                uploads = uploads.filter(function (candidate) {{ return candidate !== file; }});
+                                syncFiles();
+                                refresh();
+                                var remaining = fileList.querySelectorAll('button');
+                                (remaining[index] || remaining[index - 1] || files).focus();
                             }});
-                            return;
-                        }}
-                        uploads.forEach(function (file) {{
-                            var row = document.createElement('label');
-                            row.style.cssText = 'display:grid;grid-template-columns:minmax(180px,1fr) minmax(220px,1fr) minmax(160px,1fr);gap:10px;align-items:center;font-size:13px;color:#334155;';
-                            row.setAttribute('data-payment-proof-file', file.name);
-                            var name = document.createElement('span'); name.textContent = file.name;
-                            var select = document.createElement('select'); select.name = 'proof_document_ids';
-                            var dateInput = document.createElement('input'); dateInput.type = 'date'; dateInput.name = 'effective_payment_dates'; dateInput.required = true;
-                            var reason = document.createElement('input'); reason.name = 'payment_proof_resolution_reasons'; reason.dataset.paymentProofResolutionReason = 'true'; reason.placeholder = 'Motivo si se resuelve un conflicto';
-                            var review = document.createElement('small'); review.dataset.paymentProofReview = 'true'; review.style.gridColumn = '1 / -1';
-                            selectedOptions.forEach(function (option) {{ var item = document.createElement('option'); item.value = option.value; item.textContent = option.label; select.appendChild(item); }});
-                            select.addEventListener('change', function () {{ dateInput.value = defaultPaymentDate(select.value); reviewProof(select.value, file, dateInput, review); }});
-                            row.appendChild(name); row.appendChild(select); row.appendChild(dateInput); row.appendChild(reason); row.appendChild(review); mapping.appendChild(row);
-                            dateInput.value = defaultPaymentDate(select.value);
-                            reviewProof(select.value, file, dateInput, review);
+                            row.append(name, remove);
+                            fileList.appendChild(row);
                         }});
                     }}
-                    files.addEventListener('change', refresh); applyOne.addEventListener('change', refresh);
-                    document.addEventListener('change', function (event) {{
-                        if (!event.target) return;
-                        if (event.target.matches('[data-payment-proof-file]')) {{
-                            var singleForm = event.target.closest('[data-payment-proof-form]');
-                            if (singleForm) reviewSingleProof(singleForm, event.target);
+                    function makeMappingRow(file, shared) {{
+                        var row = document.createElement('label');
+                        row.style.cssText = 'display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;align-items:center;font-size:13px;color:#334155;';
+                        var name = document.createElement('span');
+                        name.textContent = file.name;
+                        row.appendChild(name);
+                        var select = shared ? null : document.createElement('select');
+                        var dateInput = document.createElement('input');
+                        dateInput.type = 'date';
+                        dateInput.name = 'effective_payment_dates';
+                        dateInput.required = true;
+                        dateInput.addEventListener('input', function () {{ dateInput.dataset.manualDate = 'true'; }});
+                        var reason = document.createElement('input');
+                        reason.name = 'payment_proof_resolution_reasons';
+                        reason.dataset.paymentProofResolutionReason = 'true';
+                        reason.placeholder = 'Motivo si se resuelve un conflicto';
+                        var review = document.createElement('small');
+                        review.dataset.paymentProofReview = 'true';
+                        review.style.gridColumn = '1 / -1';
+                        var fields = {{ row: row, file: file, name: name, select: select, documentId: '', dateInput: dateInput, reason: reason, review: review }};
+                        if (select) {{
+                            select.name = 'proof_document_ids';
+                            select.addEventListener('change', function () {{ assignDocument(fields, select.value); }});
+                            row.appendChild(select);
+                        }}
+                        row.append(dateInput, reason, review);
+                        return fields;
+                    }}
+                    function assignDocument(fields, documentId) {{
+                        if (!documentId || fields.documentId === documentId) return;
+                        fields.documentId = documentId;
+                        fields.dateInput.value = defaultPaymentDate(documentId);
+                        delete fields.dateInput.dataset.detectedDate;
+                        delete fields.dateInput.dataset.manualDate;
+                        fields.reason.value = '';
+                        reviewProof(documentId, fields.file, fields.dateInput, fields.review);
+                    }}
+                    function refresh() {{
+                        var shared = applyOne.checked;
+                        var options = selected();
+                        var previousRows = mappingRows;
+                        mappingRows = new Map();
+                        mapping.replaceChildren();
+                        if (!uploads.length) return;
+                        if (!options.length) {{ mapping.textContent = 'Selecciona al menos una solicitud de la tabla.'; return; }}
+                        if (shared && uploads.length !== 1) {{
+                            mappingRows = previousRows;
+                            mapping.textContent = 'Para aplicar un comprobante a varias solicitudes selecciona un solo archivo.';
                             return;
                         }}
-                        if (event.target.matches('[data-payment-proof-selection]')) refresh();
+                        if (shared) {{
+                            mapping.textContent = uploads[0].name + ' se aplicará a ' + options.length + ' solicitud(es) seleccionada(s).';
+                        }}
+                        var entries = shared ? options : uploads;
+                        entries.forEach(function (entry) {{
+                            var key = shared ? entry.value : entry;
+                            var file = shared ? uploads[0] : entry;
+                            var fields = previousRows.get(key);
+                            if (!fields || fields.file !== file) fields = makeMappingRow(file, shared);
+                            mappingRows.set(key, fields);
+                            mapping.appendChild(fields.row);
+                            if (shared) {{
+                                fields.row.setAttribute('data-payment-proof-document-id', entry.value);
+                                fields.name.textContent = 'Fecha efectiva: ' + (entry.getAttribute('data-reference') || entry.value);
+                                assignDocument(fields, entry.value);
+                                return;
+                            }}
+                            fields.select.replaceChildren();
+                            options.forEach(function (option) {{
+                                var item = document.createElement('option');
+                                item.value = option.value;
+                                item.textContent = option.getAttribute('data-reference') || option.value;
+                                fields.select.appendChild(item);
+                            }});
+                            if (options.some(function (option) {{ return option.value === fields.documentId; }})) {{
+                                fields.select.value = fields.documentId;
+                            }}
+                            assignDocument(fields, fields.select.value);
+                        }});
+                    }}
+                    files.addEventListener('change', function () {{
+                        uploads = uploads.concat(Array.from(files.files));
+                        syncFiles();
+                        refresh();
+                    }});
+                    applyOne.addEventListener('change', refresh);
+                    document.addEventListener('change', function (event) {{
+                        var input = event.target;
+                        if (input.matches('input[data-payment-proof-file]')) {{
+                            updateSingleProof(input.closest('[data-payment-proof-entry]'), input);
+                        }}
+                        if (input.matches('[data-payment-proof-selection]')) refresh();
+                    }});
+                    document.addEventListener('input', function (event) {{
+                        var input = event.target;
+                        if (input.matches('[data-payment-proof-effective-date]')) {{
+                            delete input.dataset.detectedDate;
+                            input.dataset.manualDate = 'true';
+                        }}
+                    }});
+                    document.addEventListener('click', function (event) {{
+                        var remove = event.target.closest('[data-payment-proof-remove]');
+                        if (!remove || remove.disabled) return;
+                        var singleForm = remove.closest('[data-payment-proof-entry]');
+                        var input = singleForm.querySelector('[data-payment-proof-file]');
+                        input.value = '';
+                        updateSingleProof(singleForm, input);
+                        input.focus();
                     }});
                     document.addEventListener('submit', function (event) {{
-                        var singleForm = event.target && event.target.closest('[data-payment-proof-form]');
-                        if (singleForm) validateSingleProofSubmit(singleForm, event);
+                        var singleForm = event.target.closest('[data-payment-proof-entry]');
+                        if (singleForm && !event.defaultPrevented) lockSingleProof(singleForm, event);
+                    }});
+                    window.addEventListener('pageshow', function (event) {{
+                        if (!event.persisted) return;
+                        document.querySelectorAll('[data-payment-proof-entry][data-submitting]').forEach(function (entry) {{
+                            delete entry.dataset.submitting;
+                            entry.querySelector('[data-payment-proof-remove]').disabled = false;
+                        }});
                     }});
                     form.addEventListener('submit', async function (event) {{
                         event.preventDefault();
+                        if (files.disabled) return;
                         var selectedRows = selected();
-                        var uploads = Array.prototype.slice.call(files.files || []);
                         var mapped = Array.prototype.slice.call(mapping.querySelectorAll('select[name="proof_document_ids"]'));
                         var activeMappingRows = applyOne.checked
                             ? selectedRows.map(function (checkbox) {{ return mapping.querySelector('[data-payment-proof-document-id="' + checkbox.value + '"]'); }}).filter(Boolean)
@@ -10491,6 +10631,7 @@ async def admin_finance_payment_run(
                         queue = queue.filter(function (entry) {{ return entry.documentIds.every(function (documentId) {{ return !acceptedDocumentIds[documentId] && !uncertainDocumentIds[documentId]; }}); }});
                         if (!queue.length) {{ showStatus('Todos los comprobantes de esta selección ya fueron aceptados.'); return; }}
                         setBusy(true, selectedRows);
+                        var completedFiles = new Set();
                         for (var index = 0; index < queue.length; index += 1) {{
                             var entry = queue[index];
                             var entryLabel = entry.references.join(', ');
@@ -10505,18 +10646,21 @@ async def admin_finance_payment_run(
                             try {{
                                 response = await fetch(form.action, {{ method: 'POST', body: body, credentials: 'same-origin', headers: {{ Accept: 'application/json' }} }});
                             }} catch (networkError) {{
+                                completedFiles.add(entry.file);
                                 entry.documentIds.forEach(function (documentId) {{ uncertainDocumentIds[documentId] = true; }});
                                 errors.push(entryLabel + ': la conexión se interrumpió y el resultado es incierto. Recarga la página antes de reintentar.');
                                 break;
                             }}
                             var contentType = (response.headers.get('content-type') || '').toLowerCase();
                             if (contentType.indexOf('application/json') === -1) {{
+                                completedFiles.add(entry.file);
                                 entry.documentIds.forEach(function (documentId) {{ uncertainDocumentIds[documentId] = true; }});
                                 errors.push(entryLabel + ': el servidor devolvió una respuesta inesperada. Recarga la página antes de reintentar.');
                                 break;
                             }}
                             var payload;
                             try {{ payload = await response.json(); }} catch (parseError) {{
+                                completedFiles.add(entry.file);
                                 entry.documentIds.forEach(function (documentId) {{ uncertainDocumentIds[documentId] = true; }});
                                 errors.push(entryLabel + ': no se pudo interpretar la respuesta. Recarga la página antes de reintentar.');
                                 break;
@@ -10529,12 +10673,18 @@ async def admin_finance_payment_run(
                                     var paidRow = checkbox && checkbox.closest('tr');
                                     if (paidRow) paidRow.remove();
                                 }});
+                                if (entry.documentIds.every(function (documentId) {{ return acceptedDocumentIds[documentId]; }})) {{
+                                    completedFiles.add(entry.file);
+                                }}
                             }} else {{
                                 errors.push(entryLabel + ': ' + (payload.message || 'No se pudo cargar el comprobante.'));
                                 if (response.status === 401 || response.status === 403) break;
                             }}
                         }}
                         setBusy(false, selectedRows);
+                        uploads = uploads.filter(function (file) {{ return !completedFiles.has(file); }});
+                        syncFiles();
+                        refresh();
                         showErrors(errors);
                         var acceptedTotal = Object.keys(acceptedDocumentIds).length;
                         showStatus(acceptedTotal + ' comprobante(s) aceptado(s). ' + (errors.length ? 'Corrige los errores y vuelve a enviar; los aceptados no se repetirán.' : 'La carga terminó correctamente.'));

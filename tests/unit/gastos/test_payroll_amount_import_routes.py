@@ -1,6 +1,7 @@
 import io
 import re
 from datetime import datetime, timezone
+from hashlib import sha256
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 from uuid import uuid4
@@ -108,7 +109,13 @@ def files():
 
 def mock_preview(monkeypatch, value=None):
     monkeypatch.setattr(
-        routes, "_read_payroll_amount_upload", AsyncMock(return_value=object())
+        routes,
+        "_read_payroll_amount_upload",
+        AsyncMock(
+            return_value=SimpleNamespace(
+                file_sha256=sha256(b"test workbook").hexdigest()
+            )
+        ),
     )
     preview = AsyncMock(return_value=plan() if value is None else value)
     monkeypatch.setattr(routes, "build_payroll_amount_preview", preview)

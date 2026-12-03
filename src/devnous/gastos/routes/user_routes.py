@@ -3333,6 +3333,8 @@ def _payroll_amount_signer() -> URLSafeTimedSerializer:
 def _payroll_amount_page(empleado: Empleado, body: str) -> str:
     return f"""<!doctype html><html lang="es"><head><meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
+    <script src="/static/js/removable_file_input.js" defer></script>
+    <script src="/static/js/import_file_preview.js" defer></script>
     <title>Carga de importes de nómina</title><style>
     body {{font-family:Arial,sans-serif;background:#f6f8fb;margin:0;padding:20px}}
     main {{max-width:1480px;margin:auto}}
@@ -3442,7 +3444,7 @@ async def nomina_amount_import_form(
     {employer_options}</select></label>
     <label>Período <select name="period_id" required>{period_options}</select></label>
     <label>Archivo XLSX (máximo 10 MiB)
-    <input type="file" name="file" accept=".xlsx" required></label>
+    <input type="file" name="file" accept=".xlsx" required data-removable-file></label>
     <p>Recalcule y guarde el Excel antes de cargarlo.
     La plantilla sin montos sólo permite revisión.</p>
     <button type="submit">Revisar carga</button></form></section>
@@ -3496,25 +3498,36 @@ async def nomina_amount_import_preview(
                 "plan": plan["plan_sha256"],
             }
         )
-        confirmation = f"""<section><form method="post"
-        action="/admin/nomina/carga-importes/confirmar" enctype="multipart/form-data">
-        <input type="hidden" name="csrf_token" value="{escape(csrf_token, quote=True)}">
-        <input type="hidden" name="preview_token" value="{escape(token, quote=True)}">
-        <input type="hidden" name="employer_id" value="{employer_id}">
-        <input type="hidden" name="period_id" value="{period_id}">
-        <label>Seleccione el mismo archivo para confirmar
-        <input type="file" name="file" accept=".xlsx" required></label>
+        confirmation = f"""
+        <input type="hidden" name="preview_token" value="{escape(token, quote=True)}"
+            data-import-preview-value>
+        <fieldset data-import-preview-decision>
         <p>La vista previa vence en 30 minutos. Se guardará el lote completo
         con sus cuentas pendientes, si las hay.</p>
-        <button type="submit">Confirmar carga de importes</button></form></section>"""
-    body = f"""<section><h2>Vista previa</h2>
+        <button type="submit" formaction="/admin/nomina/carga-importes/confirmar">
+            Confirmar carga de importes</button></fieldset>"""
+    retry_visibility = "" if plan["errors"] else " hidden"
+    body = f"""<section><form method="post" enctype="multipart/form-data"
+    action="/admin/nomina/carga-importes/preview"
+    data-import-preview-file-sha256="{escape(parsed.file_sha256, quote=True)}">
+    <div data-import-preview-summary><h2>Vista previa</h2>
+    <button type="button" data-import-preview-discard>Descartar vista previa</button>
     <p>{escape(plan['employer_label'])} · {escape(plan['period_label'])}</p>
     <p>Referencia del archivo: {escape(plan.get('source_title', ''))}</p>
     <p>{len(plan['rows'])} empleados · Percepciones: {totals['gross_total']} MXN ·
     Deducciones: {totals['deductions_total']} MXN · Neto: {totals['net_total']} MXN.</p>
     <p>Conceptos pendientes de cuenta: {plan['pending_count']}.</p>
     <ul>{errors}{warnings}</ul>
-    {_payroll_amount_rows_html(plan['rows'])}</section>{confirmation}
+    {_payroll_amount_rows_html(plan['rows'])}</div>
+    <p data-import-preview-status role="status"></p>
+    <input type="hidden" name="csrf_token" value="{escape(csrf_token, quote=True)}">
+    <input type="hidden" name="employer_id" value="{employer_id}">
+    <input type="hidden" name="period_id" value="{period_id}">
+    <label>Archivo XLSX
+    <input type="file" name="file" accept=".xlsx" required data-removable-file
+        data-import-preview-max-bytes="{PAYROLL_AMOUNT_MAX_BYTES}"></label>
+    <button type="submit" data-import-preview-retry{retry_visibility}>Revisar carga</button>
+    {confirmation}</form></section>
     <p><a href="/admin/nomina/carga-importes">Volver a la carga</a></p>"""
     return HTMLResponse(
         _payroll_amount_page(current_empleado, body), status_code=422 if errors else 200
@@ -19749,7 +19762,8 @@ async def nuevo_gasto_form(
 
                 <div class="form-group" id="archivo-group" style="display: none;">
                     <label for="archivo">Archivo del Recibo <span class="required">*</span></label>
-                    <input type="file" name="archivo" id="archivo" accept="image/*,.pdf">
+                    <script src="/static/js/removable_file_input.js" defer></script>
+                    <input type="file" name="archivo" id="archivo" data-removable-file accept="image/*,.pdf">
                     <small>Suba una foto o PDF del recibo (requerido para gastos con recibo)</small>
                 </div>
 
@@ -28220,6 +28234,7 @@ async def editar_gasto_form(
             {message_html}
             {lock_banner_html}
             <section class="surface">
+            <script src="/static/js/removable_file_input.js" defer></script>
             <form method="POST" action="{edit_form_url}" enctype="multipart/form-data">
                 {return_to_input_html}
                 <div class="form-group">
@@ -28316,7 +28331,7 @@ async def editar_gasto_form(
 
                 <div class="form-group" style="border:1px solid #fecaca;border-radius:10px;padding:14px;background:#fff7ed;">
                     <label for="comprobante_no_deducible">Comprobante no deducible</label>
-                    <input type="file" name="comprobante_no_deducible" id="comprobante_no_deducible" accept=".pdf,image/*,application/pdf" {disabled_attr}>
+                    <input type="file" name="comprobante_no_deducible" id="comprobante_no_deducible" data-removable-file accept=".pdf,image/*,application/pdf" {disabled_attr}>
                     <small>Adjuntar aquí confirma que la partida es no deducible, reemplaza el comprobante vigente y limpia el CFDI asociado.</small>
                     <div id="comprobante_no_deducible_preview" hidden style="margin-top:10px;"></div>
                     {current_no_deducible_html}
@@ -28330,7 +28345,7 @@ async def editar_gasto_form(
 
                 <div class="form-group">
                     <label for="archivos_generales">Materialidad / soporte</label>
-                    <input type="file" name="archivos_generales" id="archivos_generales" multiple accept=".pdf,image/*,application/pdf" {disabled_attr}>
+                    <input type="file" name="archivos_generales" id="archivos_generales" data-removable-file multiple accept=".pdf,image/*,application/pdf" {disabled_attr}>
                     <small>Adjunte recibos PDF o imagen cuando no exista factura CFDI.</small>
                 </div>
 
@@ -28476,15 +28491,18 @@ async def editar_gasto_form(
                 const input = document.getElementById('comprobante_no_deducible');
                 const preview = document.getElementById('comprobante_no_deducible_preview');
                 if (!input || !preview) return;
+                let previewUrl = null;
                 input.addEventListener('change', function() {{
                     const file = input.files && input.files[0];
-                    preview.innerHTML = '';
+                    if (previewUrl) URL.revokeObjectURL(previewUrl);
+                    previewUrl = null;
+                    preview.replaceChildren();
                     preview.hidden = !file;
                     if (!file) return;
-                    const url = URL.createObjectURL(file);
+                    previewUrl = URL.createObjectURL(file);
                     const element = file.type.indexOf('image/') === 0
                         ? document.createElement('img') : document.createElement('iframe');
-                    element.src = url;
+                    element.src = previewUrl;
                     element.style.cssText = file.type.indexOf('image/') === 0
                         ? 'max-width:100%;max-height:280px;border:1px solid #dbe2ea;border-radius:8px;'
                         : 'width:100%;height:280px;border:1px solid #dbe2ea;border-radius:8px;';
@@ -37119,7 +37137,12 @@ async def _render_solicitud_terceros_form(
             '<script>document.addEventListener("DOMContentLoaded", function() {'
             'const flag=document.getElementById("is_supplier_advance"); const due=document.getElementById("supplier_advance_due_date");'
             'const xml=document.getElementById("archivo_xml"); const pdf=document.getElementById("archivo_pdf");'
-            'function sync(){due.required=flag.checked; due.disabled=!flag.checked; if(xml){xml.disabled=flag.checked;if(flag.checked)xml.value="";}document.querySelectorAll("[name=referencia_factura_compartida],[name=cfdi_compartido_confirmado]").forEach(function(el){el.disabled=flag.checked;if(flag.checked){el.value="";el.checked=false;}});'
+            'function sync(){due.required=flag.checked;due.disabled=!flag.checked;'
+            'if(xml){xml.disabled=flag.checked;if(flag.checked&&xml.files.length){'
+            'xml.value="";xml.dispatchEvent(new Event("change",{bubbles:true}));}}'
+            'document.querySelectorAll("[name=referencia_factura_compartida],[name=cfdi_compartido_confirmado]")'
+            '.forEach(function(el){el.disabled=flag.checked;if(flag.checked){'
+            'if(el.type==="checkbox")el.checked=false;else el.value="";}});'
             'if(pdf){const row=pdf.closest(".st-doc-row");const label=row&&row.querySelector(".st-doc-label");if(label)label.textContent=flag.checked?"PDF de soporte:":"CFDI PDF:";}}'
             'flag.addEventListener("change",sync);sync();});</script>'
         )
@@ -37131,7 +37154,7 @@ async def _render_solicitud_terceros_form(
                         <div class="st-doc-row st-support-cfdi-pdf-row">
                             <div class="st-doc-label">CFDI PDF:</div>
                             <div class="st-doc-value">
-                                <input type="file" name="archivo_pdf" id="archivo_pdf" accept=".pdf,application/pdf">
+                                <input type="file" name="archivo_pdf" id="archivo_pdf" data-removable-file data-file-dependent-fields="cfdi_compartido_confirmado referencia_factura_compartida" accept=".pdf,application/pdf">
                                 <small>Archivo PDF (máx. 15&nbsp;MB).</small>
                             </div>
                             <div class="st-support-cfdi-pdf-preview">
@@ -37151,7 +37174,7 @@ async def _render_solicitud_terceros_form(
                         </div>
                         {render_st_doc_row(
                             "CFDI XML:",
-                            '<input type="file" name="archivo_xml" id="archivo_xml" accept=".xml,application/xml,text/xml"><small>Archivo XML (máx. 15&nbsp;MB).</small>',
+                            '<input type="file" name="archivo_xml" id="archivo_xml" data-removable-file data-file-dependent-fields="cfdi_compartido_confirmado referencia_factura_compartida" accept=".xml,application/xml,text/xml"><small>Archivo XML (máx. 15&nbsp;MB).</small>',
                         )}
                         {render_st_doc_row(
                             "MATERIALIDADES:",
@@ -37558,6 +37581,7 @@ async def _render_solicitud_terceros_form(
         {_render_category_sync_script(category_map=tournament_categories_terceros, tournament_select_id="torneo_id", category_select_id="categorias_terceros")}
         {render_pdf_file_preview_script()}
         {render_materialidades_file_picker_script()}
+        <script src="/static/js/removable_file_input.js" defer></script>
         {render_cfdi_solicitud_terceros_autofill_script()}
         {render_proveedor_bank_preview_script()}
         {_render_auto_number_formatter_script([
@@ -39837,7 +39861,7 @@ async def ver_documento(
                 <input type="hidden" name="categoria" value="comprobante_pago">
                 <div class="form-group">
                     <label for="comprobante_pago_archivos">Archivo del comprobante</label>
-                    <input type="file" name="archivos" id="comprobante_pago_archivos" multiple required
+                    <input type="file" name="archivos" id="comprobante_pago_archivos" data-removable-file multiple required
                            accept=".pdf,.jpg,.jpeg,.png,.gif,.webp,application/pdf,image/*">
                     <small>PDF o imagen del comprobante de pago (puede seleccionar varios).</small>
                 </div>
@@ -39890,7 +39914,7 @@ async def ver_documento(
                 </div>
                 <div class="form-group">
                     <label for="adjunto_archivos">Archivos</label>
-                    <input type="file" name="archivos" id="adjunto_archivos" multiple required
+                    <input type="file" name="archivos" id="adjunto_archivos" data-removable-file multiple required
                            accept=".pdf,.xml,.jpg,.jpeg,.png,.gif,.webp,.txt,.csv,.doc,.docx,.xls,.xlsx,application/pdf,application/xml,text/xml,image/*,text/plain,text/csv,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet">
                     <small>Puede seleccionar uno o varios archivos.</small>
                     <small>Después de la clasificación o autorización, la factura se conserva como evidencia pendiente de revisión contable. Adjuntarla no modifica el gasto, la póliza ni el pago. En anticipos utilice Comprobar anticipo.</small>
@@ -40155,6 +40179,7 @@ async def ver_documento(
                 {solicitud_transferencia_html}
                 {comprobante_pago_html}
                 {solicitud_withdraw_html}
+                <script src="/static/js/removable_file_input.js" defer></script>
                 {archivos_adjuntos_html}
                 {authorization_strategy_html}
                 {authorization_route_warning_html}
@@ -45058,11 +45083,11 @@ async def cuenta_de_gastos_detail(
                                 </thead>
                                 <tbody>
                                     <tr>
-                                        <td><input type="file" name="cfdi_xml" id="quick-cfdi-xml" accept=".xml,application/xml,text/xml"></td>
-                                        <td><input type="file" name="cfdi_pdf" id="quick-cfdi-pdf" accept=".pdf,application/pdf"></td>
+                                        <td><input type="file" name="cfdi_xml" id="quick-cfdi-xml" data-removable-file data-file-dependent-fields="cfdi_compartido_confirmado cfdi_compartido_motivo" accept=".xml,application/xml,text/xml"></td>
+                                        <td><input type="file" name="cfdi_pdf" id="quick-cfdi-pdf" data-removable-file data-file-dependent-fields="cfdi_compartido_confirmado cfdi_compartido_motivo" accept=".pdf,application/pdf"></td>
                                         <td>
                                             <button type="button" id="quick-no-deducible" class="button secondary quick-no-deducible-btn" aria-pressed="false">No deducible: comprobante</button>
-                                            <input type="file" name="comprobante_no_deducible" id="quick-comprobante-no-deducible" accept=".pdf,image/*,application/pdf" style="display:block;margin-top:8px;max-width:190px;">
+                                            <input type="file" name="comprobante_no_deducible" id="quick-comprobante-no-deducible" data-removable-file accept=".pdf,image/*,application/pdf" style="display:block;margin-top:8px;max-width:190px;">
                                             <label style="display:block;margin-top:8px;font-size:12px;"><input type="checkbox" name="cfdi_compartido_confirmado" value="1"> Factura compartida</label>
                                             <input type="text" name="cfdi_compartido_motivo" placeholder="Motivo compartida" style="display:block;margin-top:4px;max-width:190px;">
                                             <small style="display:block;margin-top:4px;max-width:190px;">Para factura compartida, ajuste Sub total, Descuento e Impuestos al importe que aplica a este informe. TOTAL muestra el importe aplicado, más propina si corresponde.</small>
@@ -45085,7 +45110,7 @@ async def cuenta_de_gastos_detail(
                                         <td><input type="text" value="{escape(currency_for(cuenta))}" readonly></td>
                                         {quick_company_amex_cell}
                                         <td>
-                                            <input type="file" name="archivos_generales" multiple
+                                            <input type="file" name="archivos_generales" multiple data-removable-file
                                                 accept=".pdf,.xml,.jpg,.jpeg,.png,.gif,.webp,.txt,.csv,.doc,.docx,.xls,.xlsx,application/pdf,application/xml,text/xml,image/*,text/plain,text/csv,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet">
                                         </td>
                                         <td><button type="submit" id="quick-submit" class="button primary">Guardar gastos</button></td>
@@ -45124,8 +45149,8 @@ async def cuenta_de_gastos_detail(
                                     <tr>
                                         <td>Asiento preferencial</td>
                                         <td><label><input form="quick-expense-form" type="checkbox" name="asiento_preferencial_cfdi_compartido_confirmado" value="1"> Factura compartida</label><input form="quick-expense-form" name="asiento_preferencial_cfdi_compartido_motivo" placeholder="Motivo compartida"></td>
-                                        <td><input form="quick-expense-form" type="file" name="asiento_preferencial_cfdi_xml" accept=".xml,application/xml,text/xml"></td>
-                                        <td><input form="quick-expense-form" type="file" name="asiento_preferencial_cfdi_pdf" accept=".pdf,application/pdf"></td>
+                                        <td><input form="quick-expense-form" type="file" name="asiento_preferencial_cfdi_xml" data-removable-file data-file-dependent-fields="asiento_preferencial_cfdi_compartido_confirmado asiento_preferencial_cfdi_compartido_motivo" accept=".xml,application/xml,text/xml"></td>
+                                        <td><input form="quick-expense-form" type="file" name="asiento_preferencial_cfdi_pdf" data-removable-file data-file-dependent-fields="asiento_preferencial_cfdi_compartido_confirmado asiento_preferencial_cfdi_compartido_motivo" accept=".pdf,application/pdf"></td>
                                         <td><input form="quick-expense-form" name="asiento_preferencial_numero_factura" placeholder="UUID o folio"></td>
                                         <td><input form="quick-expense-form" type="number" min="0" step="0.01" name="asiento_preferencial_subtotal"></td>
                                         <td><input form="quick-expense-form" type="number" min="0" step="0.01" name="asiento_preferencial_descuento" value="0" aria-label="Descuento aplicado"></td>
@@ -45134,8 +45159,8 @@ async def cuenta_de_gastos_detail(
                                     <tr>
                                         <td>Exceso de equipaje</td>
                                         <td><label><input form="quick-expense-form" type="checkbox" name="exceso_equipaje_cfdi_compartido_confirmado" value="1"> Factura compartida</label><input form="quick-expense-form" name="exceso_equipaje_cfdi_compartido_motivo" placeholder="Motivo compartida"></td>
-                                        <td><input form="quick-expense-form" type="file" name="exceso_equipaje_cfdi_xml" accept=".xml,application/xml,text/xml"></td>
-                                        <td><input form="quick-expense-form" type="file" name="exceso_equipaje_cfdi_pdf" accept=".pdf,application/pdf"></td>
+                                        <td><input form="quick-expense-form" type="file" name="exceso_equipaje_cfdi_xml" data-removable-file data-file-dependent-fields="exceso_equipaje_cfdi_compartido_confirmado exceso_equipaje_cfdi_compartido_motivo" accept=".xml,application/xml,text/xml"></td>
+                                        <td><input form="quick-expense-form" type="file" name="exceso_equipaje_cfdi_pdf" data-removable-file data-file-dependent-fields="exceso_equipaje_cfdi_compartido_confirmado exceso_equipaje_cfdi_compartido_motivo" accept=".pdf,application/pdf"></td>
                                         <td><input form="quick-expense-form" name="exceso_equipaje_numero_factura" placeholder="UUID o folio"></td>
                                         <td><input form="quick-expense-form" type="number" min="0" step="0.01" name="exceso_equipaje_subtotal"></td>
                                         <td><input form="quick-expense-form" type="number" min="0" step="0.01" name="exceso_equipaje_descuento" value="0" aria-label="Descuento aplicado"></td>
@@ -45419,16 +45444,23 @@ async def cuenta_de_gastos_detail(
                     noDeducibleButton.classList.toggle('active', active);
                     noDeducibleButton.setAttribute('aria-pressed', active ? 'true' : 'false');
                 }}
+                let noDeduciblePreviewUrl = null;
+                let invoiceBeforeProof = null;
+
+                function clearCfdiSelection() {{
+                    const selected = [cfdiXml, cfdiPdf].filter(el => el && el.files.length);
+                    selected.forEach(el => {{ el.value = ''; }});
+                    selected.forEach(el => el.dispatchEvent(new Event('change', {{ bubbles: true }})));
+                }}
                 function markNoDeducible() {{
                     if (numeroFactura) numeroFactura.value = 'no facturable';
-                    if (cfdiXml) cfdiXml.value = '';
-                    if (cfdiPdf) cfdiPdf.value = '';
                     if (noDeducibleFlag) noDeducibleFlag.value = '1';
                     setNoDeducibleActive(true);
                 }}
                 function clearNoDeducibleIfCfdiSelected() {{
                     const hasCfdi = (cfdiXml && cfdiXml.files && cfdiXml.files.length > 0) || (cfdiPdf && cfdiPdf.files && cfdiPdf.files.length > 0);
                     if (!hasCfdi) return;
+                    invoiceBeforeProof = null;
                     if (numeroFactura && normalize(numeroFactura.value) === 'no facturable') numeroFactura.value = '';
                     if (noDeducibleFlag) noDeducibleFlag.value = '0';
                     setNoDeducibleActive(false);
@@ -45436,17 +45468,40 @@ async def cuenta_de_gastos_detail(
                 function syncNoDeducibleFromInvoice() {{
                     setNoDeducibleActive(Boolean(numeroFactura && normalize(numeroFactura.value) === 'no facturable'));
                 }}
-                if (noDeducibleButton) noDeducibleButton.addEventListener('click', markNoDeducible);
+                if (noDeducibleButton) noDeducibleButton.addEventListener('click', function() {{
+                    invoiceBeforeProof = null;
+                    clearCfdiSelection();
+                    markNoDeducible();
+                }});
                 if (noDeducibleInput) noDeducibleInput.addEventListener('change', function() {{
                     const file = noDeducibleInput.files && noDeducibleInput.files[0];
-                    if (!file) return;
+                    if (noDeduciblePreviewUrl) URL.revokeObjectURL(noDeduciblePreviewUrl);
+                    noDeduciblePreviewUrl = null;
+                    if (noDeduciblePreview) {{
+                        noDeduciblePreview.replaceChildren();
+                        noDeduciblePreview.hidden = true;
+                    }}
+                    if (!file) {{
+                        if (invoiceBeforeProof && numeroFactura?.value === 'no facturable') {{
+                            numeroFactura.value = invoiceBeforeProof.number;
+                            if (noDeducibleFlag) noDeducibleFlag.value = invoiceBeforeProof.flag;
+                            syncNoDeducibleFromInvoice();
+                        }}
+                        invoiceBeforeProof = null;
+                        return;
+                    }}
+
+                    clearCfdiSelection();
+                    invoiceBeforeProof ??= {{
+                        number: numeroFactura?.value || '',
+                        flag: noDeducibleFlag?.value || '0'
+                    }};
                     markNoDeducible();
                     if (!noDeduciblePreview) return;
-                    noDeduciblePreview.innerHTML = '';
-                    const url = URL.createObjectURL(file);
+                    noDeduciblePreviewUrl = URL.createObjectURL(file);
                     const preview = file.type.indexOf('image/') === 0
                         ? document.createElement('img') : document.createElement('iframe');
-                    preview.src = url;
+                    preview.src = noDeduciblePreviewUrl;
                     preview.style.cssText = file.type.indexOf('image/') === 0
                         ? 'display:block;max-width:100%;max-height:420px;margin:12px auto;border-radius:8px;'
                         : 'display:block;width:100%;height:420px;border:0;';
@@ -45457,7 +45512,13 @@ async def cuenta_de_gastos_detail(
                     if (el) el.addEventListener('change', clearNoDeducibleIfCfdiSelected);
                 }});
                 if (numeroFactura) {{
-                    numeroFactura.addEventListener('input', syncNoDeducibleFromInvoice);
+                    numeroFactura.addEventListener('input', function() {{
+                        invoiceBeforeProof = null;
+                        if (noDeducibleFlag && normalize(numeroFactura.value) !== 'no facturable') {{
+                            noDeducibleFlag.value = '0';
+                        }}
+                        syncNoDeducibleFromInvoice();
+                    }});
                     numeroFactura.addEventListener('change', syncNoDeducibleFromInvoice);
                 }}
                 [concept, budget].forEach(function(el) {{
@@ -45472,6 +45533,7 @@ async def cuenta_de_gastos_detail(
                 refreshTipVisibility();
             }})();
         </script>
+        <script src="/static/js/removable_file_input.js" defer></script>
         {render_cfdi_quick_expense_autofill_script(tip_input_id="quick-propina")}
         {_render_transient_message_query_cleanup_script()}
     </body>

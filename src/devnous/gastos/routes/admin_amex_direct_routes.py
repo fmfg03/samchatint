@@ -550,7 +550,11 @@ def _html(
         pending_budget=pending_budget,
     )
     page = _page(title, styles + content, actor, workflow="direct")
-    page = page.replace("</head>", workspace_assets() + "</head>", 1)
+    upload_assets = (
+        '<script src="/static/js/removable_file_input.js" defer></script>'
+        '<script src="/static/js/import_file_preview.js" defer></script>'
+    )
+    page = page.replace("</head>", upload_assets + workspace_assets() + "</head>", 1)
     return Response(
         page,
         media_type="text/html",
@@ -639,7 +643,8 @@ async def direct_upload_form(
     <label>Titular declarado<select name="employee_id" required><option value="">Selecciona titular</option>{people_options}</select></label>
     <label>Inicio del período<input type="date" name="period_start" required></label>
     <label>Fin del período<input type="date" name="period_end" required></label>
-    <label>Estado CSV<input type="file" name="file" accept=".csv,text/csv" required></label>
+    <label>Estado CSV<input type="file" name="file" accept=".csv,text/csv"
+    required data-removable-file></label>
     {_context_inputs(options.get("contexts", []))}
     <label>Moneda declarada<select name="currency" required><option value="">Selecciona moneda</option><option value="MXN">MXN</option></select></label>
     <label>Sentido del archivo<select name="profile" required><option value="">Selecciona el perfil explícito</option>
@@ -649,7 +654,8 @@ async def direct_upload_form(
     <label><input type="checkbox" name="sat_consented" value="true">Consultar vigencia y conciliar automáticamente</label>
     <p>Consulta máxima: 50 facturas y 30 segundos por petición. La continuación se solicita explícitamente;
     descargar del SAT no acredita vigencia.</p>{_confirm('Confirmo tarjeta, período y contexto declarados')}
-    <button class="button secondary" type="button" id="amex-direct-preview">Previsualizar archivo y signo</button>
+    <button class="button secondary" type="button" id="amex-direct-preview"
+    disabled>Previsualizar archivo y signo</button>
     <div id="amex-direct-preview-result" role="status"></div>
     <button class="button primary" id="amex-direct-import" type="submit" disabled>Cargar estado directo</button></form><p><a href="{BASE}/nuevo">Recorrido de informes existente</a></p>"""
     return _html(
@@ -2885,7 +2891,9 @@ _COI_PARTNER_FIELDS = (
 def _partner_coi_upload() -> str:
     return (
         "<label>Póliza COI de 1218"
-        '<input type="file" name="coi_document" accept=".pdf,.xlsx" required></label>'
+        '<input type="file" name="coi_document" accept=".pdf,.xlsx" required '
+        f'data-removable-file data-import-preview-max-bytes="{partner_payroll.MAX_COI_BYTES}">'
+        "</label>"
     )
 
 
@@ -3098,8 +3106,21 @@ async def partner_payroll_review(
     }
     body = f'<p><a href="{base}">Volver al saldo del cargo</a></p>'
     coi = preview.get("coi_facts")
+    form_action = f"{base}/preview" if coi else f"{base}/confirmar"
+    preview_attr = (
+        f' data-import-preview-file-sha256="{_text(preview["document_sha256"])}"'
+        if coi
+        else ""
+    )
+    body += (
+        f'<form class="direct-form" method="post" enctype="multipart/form-data" '
+        f'action="{form_action}"{preview_attr}>'
+    )
     if coi:
         body += (
+            "<div data-import-preview-summary>"
+            '<button type="button" class="button secondary" data-import-preview-discard>'
+            "Descartar vista previa</button>"
             f"<p>COI 1218 · {_text(coi['period'])} · {_text(coi['policy_type'])} "
             f"{_text(coi['folio'])} · renglón {_text(coi['line'])} · "
             f"Cuenta acreditada {_text(coi['credit_account'])} · "
@@ -3115,28 +3136,39 @@ async def partner_payroll_review(
             else "Póliza existente vinculada"
         )
         body += f"<li>{label} · {description}</li>"
-    body += (
-        f'</ul><form class="direct-form" method="post" '
-        f'enctype="multipart/form-data" action="{base}/confirmar">'
-    )
+    body += "</ul>"
+    if coi:
+        body += '</div><p data-import-preview-status role="status"></p>'
     body += _csrf(request)
     keys = _COI_PARTNER_FIELDS if values.coi else ("first_id", "second_id")
     body += "".join(
         _hidden(key, _value(form, key))
         for key in ("kind", "amount", "operation_id", *keys)
     )
-    body += _hidden("preview_hash", preview["hash"])
     if coi:
         body += (
-            "<p>Adjunta nuevamente el mismo archivo que revisaste.</p>"
-            + _partner_coi_upload()
+            '<input type="hidden" name="preview_hash" data-import-preview-value '
+            f'value="{_text(preview["hash"])}">'
         )
-    body += _confirm(
-        "Cotejé en COI 1218 que el renglón acredita el descuento aplicado al socio de este cargo."
-        if coi
-        else "Confirmo que revisé la transferencia entre 1218 y Sports."
-    )
-    return _html("Revisar conciliación", body + _submit("Confirmar") + "</form>", actor)
+        body += (
+            _partner_coi_upload()
+            + '<button type="submit" class="button secondary" data-import-preview-retry hidden>'
+            "Revisar operación</button>"
+            "<fieldset data-import-preview-decision>"
+            "<p>Para confirmar, adjunta nuevamente el mismo archivo que revisaste.</p>"
+        )
+        body += _confirm(
+            "Cotejé en COI 1218 que el renglón acredita el descuento aplicado al socio de este cargo."
+        )
+        body += (
+            f'<button type="submit" class="button primary" formaction="{base}/confirmar">'
+            "Confirmar</button></fieldset>"
+        )
+    else:
+        body += _hidden("preview_hash", preview["hash"])
+        body += _confirm("Confirmo que revisé la transferencia entre 1218 y Sports.")
+        body += _submit("Confirmar")
+    return _html("Revisar conciliación", body + "</form>", actor)
 
 
 @router.get(PARTNER_PAYROLL_PATH + "/{event_id}/evidencia-coi")

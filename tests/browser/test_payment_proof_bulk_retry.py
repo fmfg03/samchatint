@@ -352,3 +352,116 @@ def test_bulk_payment_proof_retry_never_resends_uncertain_document(
     expect(page.get_by_role("status")).to_contain_text("1 comprobante(s) aceptado(s).")
 
     assert attempts == document_ids
+
+
+def test_bulk_remove_keeps_other_file_and_assignment_with_same_name(
+    page: Page, monkeypatch
+) -> None:
+    document_ids = [str(uuid4()), str(uuid4())]
+    html = _render_payment_proof_page(monkeypatch, document_ids)
+    payments: list[bytes] = []
+
+    def handle(route: Route) -> None:
+        url = route.request.url
+        if url == "http://samchat.test/payment-run":
+            route.fulfill(status=200, content_type="text/html", body=html)
+        elif url.endswith("/comprobante-pago/revision"):
+            route.fulfill(json={"status": "match", "reasons": []})
+        elif url.endswith("/comprobantes-pago/lote"):
+            payments.append(route.request.post_data_buffer or b"")
+            route.fulfill(json={"ok": True})
+        else:
+            route.abort()
+
+    def file(content: bytes) -> dict:
+        return {"name": "comprobante.pdf", "mimeType": "application/pdf", "buffer": content}
+
+    page.route("**/*", handle)
+    page.goto("http://samchat.test/payment-run")
+    upload = page.locator("#payment-proof-files")
+    upload.set_input_files([file(b"retirar"), file(b"conservar")])
+    expect(page.get_by_role("button", name="Quitar archivo 1: comprobante.pdf")).to_be_visible()
+
+    for checkbox in page.locator("[data-payment-proof-selection]").all():
+        checkbox.check()
+    mapping = page.locator("#payment-proof-mapping")
+    assignments = mapping.locator('select[name="proof_document_ids"]')
+    assignments.nth(1).select_option(document_ids[1])
+    dates = mapping.locator('input[name="effective_payment_dates"]')
+    dates.nth(1).fill("2026-10-08")
+    reasons = mapping.locator('[data-payment-proof-resolution-reason]')
+    reasons.nth(1).fill("Motivo de la segunda solicitud")
+
+    page.get_by_role("button", name="Quitar archivo 1: comprobante.pdf").click()
+
+    expect(assignments).to_have_count(1)
+    expect(assignments.first).to_have_value(document_ids[1])
+    expect(dates.first).to_have_value("2026-10-08")
+    expect(reasons.first).to_have_value("Motivo de la segunda solicitud")
+    expect(page.locator("[data-payment-proof-selection]:checked")).to_have_count(2)
+    assert upload.evaluate("(input) => Promise.all(Array.from(input.files, file => file.text()))") == [
+        "conservar"
+    ]
+
+    upload.set_input_files(file(b"reemplazo"))
+    expect(assignments).to_have_count(2)
+    expect(assignments.first).to_have_value(document_ids[1])
+    assignments.nth(1).select_option(document_ids[0])
+    dates.nth(1).fill("2026-10-09")
+    expect(mapping.locator('[data-review-status="match"]')).to_have_count(2)
+    page.locator("#payment-run-bulk-proof-form").evaluate("form => form.requestSubmit()")
+    expect(page.get_by_role("status")).to_contain_text("2 comprobante(s) aceptado(s).")
+    assert len(payments) == 2
+    assert all(b"retirar" not in payload for payload in payments)
+    assert all(
+        value in payments[0]
+        for value in (b"conservar", document_ids[1].encode(), b"2026-10-08",
+                      b"Motivo de la segunda solicitud")
+    )
+    assert all(value in payments[1] for value in (b"reemplazo", document_ids[0].encode(), b"2026-10-09"))
+
+
+def test_single_remove_ignores_late_reviews_and_preserves_manual_date(
+    page: Page, monkeypatch
+) -> None:
+    document_id = str(uuid4())
+    page.set_content(_render_payment_proof_page(monkeypatch, [document_id]))
+    page.evaluate("""() => {
+        window.paymentReviews = [];
+        window.fetch = () => new Promise(resolve => {
+            window.paymentReviews.push((date) => resolve(new Response(JSON.stringify({
+                status: 'match', detected_date: date, reasons: [],
+            }))));
+        });
+    }""")
+    form = page.locator(f'[data-payment-proof-form][data-documento-id="{document_id}"]')
+    upload = form.locator('input[type="file"]')
+    date = form.locator('[data-payment-proof-effective-date]')
+    review = form.locator('[data-payment-proof-review]')
+    evidence = {"name": "testigo.pdf", "mimeType": "application/pdf", "buffer": b"testigo"}
+    remove = form.get_by_role("button", name="Quitar testigo.pdf")
+
+    upload.set_input_files(evidence)
+    assert form.evaluate("el => el.dispatchEvent(new Event('submit', {bubbles: true, cancelable: true}))") is False
+    remove.click()
+    assert upload.evaluate("input => input.files.length") == 0
+    expect(remove).to_have_count(0)
+    assert upload.evaluate("input => document.activeElement === input")
+
+    upload.set_input_files(evidence)
+    page.evaluate("window.paymentReviews[1]('2026-10-09')")
+    expect(date).to_have_value("2026-10-09")
+    page.evaluate("window.paymentReviews[0]('2026-10-03')")
+    expect(date).to_have_value("2026-10-09")
+    expect(review).to_contain_text("Coincide")
+    remove.click()
+    expect(date).to_have_value("")
+    expect(review).to_be_empty()
+
+    upload.set_input_files(evidence)
+    date.fill("2026-10-07")
+    page.evaluate("window.paymentReviews[2]('2026-10-11')")
+    expect(review).to_contain_text("Coincide")
+    remove.click()
+    expect(date).to_have_value("2026-10-07")
+    expect(review).to_be_empty()

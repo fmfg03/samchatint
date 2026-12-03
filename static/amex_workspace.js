@@ -131,21 +131,38 @@
     const button = $('#amex-direct-preview', scope);
     const submit = $('#amex-direct-import', scope);
     const output = $('#amex-direct-preview-result', scope);
+    const file = form.elements.namedItem('file');
     let previewGeneration = 0;
     let controller;
+    let reviewedFile = null;
+    button.disabled = !file.files.length;
     form.addEventListener('change', event => {
       if (['file', 'profile', 'currency', 'card_account_id', 'employee_id', 'period_start', 'period_end', 'company_code', 'receiver_rfc'].includes(event.target.name)) {
-        previewGeneration++; controller?.abort(); button.disabled = false; submit.disabled = true; output.replaceChildren();
+        previewGeneration++;
+        controller?.abort();
+        reviewedFile = null;
+        button.disabled = !file.files.length;
+        submit.disabled = true;
+        output.replaceChildren();
+      }
+    });
+    form.addEventListener('submit', event => {
+      if (!reviewedFile || reviewedFile !== file.files[0]) {
+        event.preventDefault();
+        output.textContent = 'Previsualiza el archivo antes de cargarlo.';
       }
     });
     button.addEventListener('click', async () => {
+      const selectedFile = file.files[0];
+      if (!selectedFile) return;
       const current = ++previewGeneration;
+      reviewedFile = null;
       controller?.abort(); controller = new AbortController();
       submit.disabled = true; button.disabled = true; output.textContent = 'Validando archivo y perfil…';
       try {
         const response = await fetch('/admin/contabilidad/amex/estados/directo/previsualizar', {method: 'POST', body: new FormData(form), credentials: 'same-origin', signal: controller.signal});
         const data = await response.json();
-        if (current !== previewGeneration) return;
+        if (current !== previewGeneration || selectedFile !== file.files[0]) return;
         if (!response.ok) throw new Error(typeof data.detail === 'string' ? data.detail : 'No se pudo previsualizar el CSV.');
         output.replaceChildren();
         const summary = document.createElement('p');
@@ -160,9 +177,12 @@
           const tr = body.insertRow();
           [row.row_number, row.raw_amount, row.raw_signed_amount, ({debit: 'Cargo', credit: 'Crédito', unknown: 'Signo desconocido', skipped: 'Fila omitida'}[row.movement_kind] || 'Tipo pendiente'), row.amount, row.reason_text || ''].forEach(value => { tr.insertCell().textContent = value == null ? 'Pendiente' : String(value); });
         });
-        shell.append(table); output.append(summary, shell); submit.disabled = Boolean(data.outside_count);
+        shell.append(table);
+        output.append(summary, shell);
+        if (!data.outside_count) reviewedFile = selectedFile;
+        submit.disabled = !reviewedFile;
       } catch (error) { if (current === previewGeneration && error.name !== 'AbortError') output.textContent = error.message; }
-      finally { if (current === previewGeneration) button.disabled = false; }
+      finally { if (current === previewGeneration) button.disabled = !file.files.length; }
     });
   }
   initialize(view);
@@ -401,6 +421,7 @@
     if ((view.contains(event.target) || dialog.contains(event.target)) && event.target.matches('select:not([data-amex-filter]),input[type="checkbox"]:not([name="item_ids"]):not(#direct-select-all),input[type="file"]')) markDraft();
   });
   document.addEventListener('submit', event => {
+    if (event.defaultPrevented) return;
     const form = event.target;
     if (!(form instanceof HTMLFormElement) || (!view.contains(form) && !dialog.contains(form))) return;
     const base = dialog.contains(form) ? panelUrl : canonical;
