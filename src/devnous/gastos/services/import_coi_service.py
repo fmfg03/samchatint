@@ -23,17 +23,10 @@ from datetime import datetime
 from typing import Any, Dict, List, Optional
 from uuid import uuid4
 
-from openpyxl import load_workbook
-
-logger = logging.getLogger(__name__)
+from openpyxl import Workbook, load_workbook
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from .cfdi_expense_link_service import (
-    bulk_link_pending_expenses_to_cfdi_reports,
-    find_cfdi_report_by_fiscal_uuid,
-    normalize_cfdi_uuid_to_canonical,
-)
 from ..models import (
     AccountingImportRun,
     AccountingPoliza,
@@ -41,6 +34,14 @@ from ..models import (
     CFDIReport,
     CuentaContable,
 )
+from .cfdi_expense_link_service import (
+    bulk_link_pending_expenses_to_cfdi_reports,
+    find_cfdi_report_by_fiscal_uuid,
+    normalize_cfdi_uuid_to_canonical,
+)
+from .coi_poliza_exporter import COI_METADATA_COLUMNS, COI_METADATA_SHEET
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass
@@ -130,9 +131,28 @@ def _extract_beneficiario_y_concepto(description: str) -> tuple[Optional[str], s
     return beneficiario, trailing or text
 
 
+def _read_coi_policy_metadata(wb: Workbook) -> dict[int, tuple[str, str, str, str]]:
+    if COI_METADATA_SHEET not in wb.sheetnames:
+        return {}
+    rows = wb[COI_METADATA_SHEET].iter_rows(
+        max_col=len(COI_METADATA_COLUMNS), values_only=True
+    )
+    if next(rows, None) != COI_METADATA_COLUMNS:
+        return {}
+    return {
+        row: (number, header, party, summary or "")
+        for row, number, header, party, summary in rows
+        if isinstance(row, int)
+        and row >= 3
+        and all(isinstance(value, str) for value in (number, header, party))
+        and (summary is None or isinstance(summary, str))
+    }
+
+
 def parse_coi_workbook(filename: str, contents: bytes) -> List[ParsedPoliza]:
     wb = load_workbook(io.BytesIO(contents), read_only=True, data_only=True)
     ws = wb[wb.sheetnames[0]]
+    metadata = _read_coi_policy_metadata(wb)
     polizas: List[ParsedPoliza] = []
     current: Optional[ParsedPoliza] = None
     pending_cfdi = False
@@ -151,7 +171,14 @@ def parse_coi_workbook(filename: str, contents: bytes) -> List[ParsedPoliza]:
             if current is not None:
                 polizas.append(current)
             declared = int(values[3]) if values[3].isdigit() else None
-            beneficiario, resumen = _extract_beneficiario_y_concepto(values[2])
+            if row_idx in metadata:
+                number, header, party, summary = metadata[row_idx]
+                if (second, third) == (number, header):
+                    beneficiario, resumen = party, summary or third
+                else:
+                    beneficiario, resumen = None, third
+            else:
+                beneficiario, resumen = _extract_beneficiario_y_concepto(third)
             current = ParsedPoliza(
                 source_sheet=ws.title,
                 source_row_start=row_idx,
@@ -214,6 +241,7 @@ def parse_coi_workbook(filename: str, contents: bytes) -> List[ParsedPoliza]:
     if current is not None:
         polizas.append(current)
 
+    wb.close()
     return polizas
 
 

@@ -26,6 +26,8 @@ IVA_ACCOUNT = DEFAULT_IVA_ACCOUNT_CODE
 PAYABLE_ACCOUNT = ""
 COI_COLUMNS = 9
 COI_MONEY_NUMBER_FORMAT = "$#,##0.00"
+COI_METADATA_SHEET = "Metadatos SamChat"
+COI_METADATA_COLUMNS = ("Fila", "Póliza", "Encabezado", "Beneficiario", "Resumen")
 
 
 @dataclass
@@ -130,12 +132,14 @@ def _clean_export_concept(concepto: Optional[str], counterpart: Optional[str]) -
     return value or "Pago a proveedor"
 
 
-def _expense_description(expense: ExpenseCFDI) -> str:
+def _expense_description(
+    expense: ExpenseCFDI, *, include_reference: bool = True
+) -> str:
     """Build the compact accounting description expected by Plataforma Sports."""
     counterpart = " ".join((expense.nombre_emisor or "").split())
     concept = _clean_export_concept(expense.concepto, counterpart)
     parts = [
-        " ".join((expense.export_reference or "").split()),
+        " ".join((expense.export_reference or "").split()) if include_reference else "",
         counterpart,
         concept,
         " ".join((expense.proyecto or "").split()),
@@ -178,10 +182,12 @@ def _expense_base(
     )
 
 
-def _expense_movements(expense: ExpenseCFDI) -> List[Dict[str, Any]]:
+def _expense_movements(
+    expense: ExpenseCFDI, *, include_reference: bool = True
+) -> List[Dict[str, Any]]:
     if expense.posting_movements is not None:
         return [dict(movement) for movement in expense.posting_movements]
-    desc = _expense_description(expense)
+    desc = _expense_description(expense, include_reference=include_reference)
     retention_lines = _active_amount_lines(list(expense.retenciones or []))
     local_tax_lines = _active_amount_lines(list(expense.impuestos_locales or []))
     non_deductible_lines = _active_amount_lines(
@@ -324,8 +330,8 @@ def group_coi_policies(expenses: List[ExpenseCFDI]) -> List[CoiPolicyGroup]:
     return groups
 
 
-def _coi_policy_xlsx_description(group: CoiPolicyGroup) -> str:
-    """Keep compact policy context with one import-compatible metadata label.
+def _coi_policy_xlsx_header(group: CoiPolicyGroup) -> tuple[str, str, str]:
+    """Return the visible header and any beneficiary metadata for reimport.
 
     Movement concepts are independent and must never use this policy summary.
     Deduplicate only the generated counterpart component. Equal reasons,
@@ -347,13 +353,14 @@ def _coi_policy_xlsx_description(group: CoiPolicyGroup) -> str:
         metadata_by_document.setdefault(key, values)
 
     if not metadata_by_document:
-        return group.description
+        return group.description, "", ""
     if has_metadata_free_policy or len(metadata_by_document) > 1:
-        return " / ".join(
+        description = " / ".join(
             " ".join(value.split())
             for value in ["Múltiples documentos", group.description]
             if value and value.strip()
         )
+        return description, "", ""
 
     operation_reference, party_name, context_description = next(
         iter(metadata_by_document.values())
@@ -363,11 +370,9 @@ def _coi_policy_xlsx_description(group: CoiPolicyGroup) -> str:
         ("Operaciones", operation_reference),
         ("Contexto", context_description),
     ]
-    # The importer recognizes a leading metadata label. Without one, its legacy
-    # positional parser could mistake the expense reason for a beneficiary.
     primary = next(((label, value) for label, value in metadata if value), None)
     if primary is None:
-        return group.description
+        return group.description, "", ""
     label, value = primary
     parts = [
         " ".join(part.split())
@@ -392,7 +397,9 @@ def _coi_policy_xlsx_description(group: CoiPolicyGroup) -> str:
     for extra in (context_description, operation_reference):
         if extra and extra != value and extra not in parts:
             parts.append(extra)
-    return " / ".join([f"{label}: {value}", *parts])
+    if party_name:
+        return " / ".join([party_name, *parts]), party_name, " / ".join(parts)
+    return " / ".join([f"{label}: {value}", *parts]), "", ""
 
 
 def _safe_cell_text(value: Any) -> Any:
@@ -435,7 +442,9 @@ def _cfdi_block_rows(expense: ExpenseCFDI) -> List[CoiRow]:
     ]
 
 
-def build_coi_poliza_rows(expenses: List[ExpenseCFDI]) -> List[CoiRow]:
+def build_coi_poliza_rows(
+    expenses: List[ExpenseCFDI], *, include_movement_reference: bool = True
+) -> List[CoiRow]:
     """Build the 9-column COI import layout."""
     rows: List[CoiRow] = [
         ["", "", "", "", "", "", "", "", ""],
@@ -443,7 +452,13 @@ def build_coi_poliza_rows(expenses: List[ExpenseCFDI]) -> List[CoiRow]:
     ]
     for group in group_coi_policies(expenses):
         grouped_movements = [
-            (expense, _expense_movements(expense)) for expense in group.expenses
+            (
+                expense,
+                _expense_movements(
+                    expense, include_reference=include_movement_reference
+                ),
+            )
+            for expense in group.expenses
         ]
         movement_count = sum(len(movements) for _, movements in grouped_movements)
         rows.append(
@@ -633,22 +648,41 @@ def generate_coi_poliza_xlsx(
     lote_manifest_rows: Optional[List[List[str]]] = None,
 ) -> bytes:
     """Generate an XLSX workbook with COI import rows and validation details."""
-    rows = build_coi_poliza_rows(expenses)
+    rows = build_coi_poliza_rows(expenses, include_movement_reference=False)
     issues = validate_coi_poliza(expenses)
     preview = build_coi_poliza_preview(expenses)
 
     wb = Workbook()
     ws = wb.active
     ws.title = "Poliza COI"
-    groups = group_coi_policies(expenses)
-    policy_header_rows = [row for row in rows if row[0] == "Eg"]
-    for row, group in zip(policy_header_rows, groups, strict=True):
-        row[2] = _safe_cell_text(_coi_policy_xlsx_description(group))
-    for index, row in enumerate(rows):
-        if index and rows[index - 1][:3] == ["", "", "INICIO_CFDI"]:
+    groups = iter(group_coi_policies(expenses))
+    metadata_rows: list[tuple[int, str, str, str, str]] = []
+    for row_number, row in enumerate(rows, start=1):
+        party_name = ""
+        if row[0] == "Eg":
+            description, party_name, summary_text = _coi_policy_xlsx_header(
+                next(groups)
+            )
+            row[2] = description if party_name else _safe_cell_text(description)
+        elif row_number > 1 and rows[row_number - 2][:3] == ["", "", "INICIO_CFDI"]:
             for column in (5, 6):
                 row[column] = _safe_cell_text(str(row[column] or "").strip())
         ws.append(row[:COI_COLUMNS])
+        # Descriptions can start with spreadsheet formula markers.
+        if party_name:
+            header_cell = ws.cell(row_number, 3)
+            header_cell.data_type = "s"
+            metadata_rows.append(
+                (
+                    row_number,
+                    str(row[1]),
+                    str(header_cell.value).strip(),
+                    party_name,
+                    summary_text,
+                )
+            )
+        elif row[2] == "0" and row[4] == "1" and isinstance(row[3], str):
+            ws.cell(row_number, 4).data_type = "s"
     _style_coi_import_sheet(ws)
 
     summary = wb.create_sheet("Resumen")
@@ -690,6 +724,15 @@ def generate_coi_poliza_xlsx(
         for row in lote_manifest_rows:
             manifest.append([_safe_cell_text(value) for value in row])
         _style_review_sheet(manifest)
+
+    if metadata_rows:
+        metadata = wb.create_sheet(COI_METADATA_SHEET)
+        metadata.sheet_state = "hidden"
+        metadata.append(COI_METADATA_COLUMNS)
+        for row_number, metadata_row in enumerate(metadata_rows, start=2):
+            metadata.append(metadata_row)
+            for column in range(2, len(COI_METADATA_COLUMNS) + 1):
+                metadata.cell(row_number, column).data_type = "s"
 
     buffer = io.BytesIO()
     wb.save(buffer)
