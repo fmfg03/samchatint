@@ -147,13 +147,16 @@ def test_grouped_report_produces_one_workbook_in_zip():
 
     with zipfile.ZipFile(io.BytesIO(payload)) as archive:
         assert archive.namelist() == ["Poliza_COI_I-26000001.xlsx"]
-        workbook = load_workbook(io.BytesIO(archive.read(archive.namelist()[0])))
+        contents = archive.read(archive.namelist()[0])
+        workbook = load_workbook(io.BytesIO(contents))
     sheet = workbook["Poliza COI"]
     assert [sheet[cell].value for cell in ("C2", "D2", "E2")] == [None] * 3
-    assert sheet["C3"].value == (
-        "Beneficiario: Ana Pérez / Informe de Gastos I-26000001 / "
-        "Copa Telmex 2026 / 104"
-    )
+    expected_header = "Ana Pérez / Informe de Gastos I-26000001 / Copa Telmex 2026 / 104"
+    assert sheet["C3"].value == expected_header
+    [parsed] = parse_coi_workbook("informe.xlsx", contents)
+    assert parsed.beneficiario_nombre == "Ana Pérez"
+    expected_concepts = ["Hospedaje Fase Nacional LTTB"] * 4
+    assert [line.concepto for line in parsed.lines] == expected_concepts
 
 
 def test_grouped_report_preserves_each_cfdi_block_inside_single_policy():
@@ -249,7 +252,7 @@ def test_solicitud_xlsx_keeps_compact_operation_provider_and_tournament():
     assert [sheet[cell].value for cell in ("C2", "D2", "E2")] == [None] * 3
     assert sheet["A3"].value == "Eg"
     assert sheet["C3"].value == (
-        "Beneficiario: Servicios Deportivos SA de CV / "
+        "Servicios Deportivos SA de CV / "
         "O-26000001 / Hospedaje Fase Nacional LTTB / Copa Telmex 2026 / 104"
     )
 
@@ -272,7 +275,7 @@ def test_solicitud_xlsx_uses_beneficiary_when_project_is_missing():
     sheet = _coi_sheet(group_expense_cfdis_for_document([expense], document))
 
     assert sheet["C3"].value == (
-        "Beneficiario: Proveedor Dos / "
+        "Proveedor Dos / "
         "O-26000002 / Hospedaje Fase Nacional LTTB / Beneficiaria Dos / 107"
     )
 
@@ -303,7 +306,7 @@ def test_informe_xlsx_uses_beneficiary_and_expense_reason_fallback():
 
     assert [sheet[cell].value for cell in ("C2", "D2", "E2")] == [None] * 3
     assert sheet["C3"].value == (
-        "Beneficiario: Ana Pérez / Informe de Gastos I-26000001 / "
+        "Ana Pérez / Informe de Gastos I-26000001 / "
         "Viáticos para eliminatoria nacional / 105"
     )
     assert len([row for row in sheet.iter_rows() if row[0].value == "Eg"]) == 1
@@ -323,14 +326,18 @@ def test_mixed_document_xlsx_enriches_each_policy_description_independently():
         poliza_context_description="Torneo Dos",
     )
 
-    sheet = _coi_sheet([first, second])
+    contents = generate_coi_poliza_xlsx([first, second])
+    sheet = load_workbook(io.BytesIO(contents))["Poliza COI"]
 
     assert [sheet[cell].value for cell in ("C2", "D2", "E2")] == [None] * 3
     assert [row[2].value for row in sheet.iter_rows() if row[0].value == "Eg"] == [
-        "Beneficiario: Proveedor Uno / Hospedaje Fase Nacional LTTB / Torneo Uno / 104",
-        "Beneficiario: Beneficiario Dos / Hospedaje Fase Nacional LTTB / "
-        "Torneo Dos / 105",
+        "Proveedor Uno / Hospedaje Fase Nacional LTTB / Torneo Uno / 104",
+        "Beneficiario Dos / Hospedaje Fase Nacional LTTB / Torneo Dos / 105",
     ]
+    parsed = parse_coi_workbook("lote.xlsx", contents)
+    assert [
+        poliza.beneficiario_nombre for poliza in parsed
+    ] == ["Proveedor Uno", "Beneficiario Dos"]
 
 
 def test_group_with_conflicting_document_metadata_is_marked_for_review():
@@ -366,7 +373,7 @@ def test_metadata_free_policy_keeps_its_existing_description():
     sheet = _coi_sheet([document_expense, standalone_expense])
 
     assert [row[2].value for row in sheet.iter_rows() if row[0].value == "Eg"] == [
-        "Beneficiario: Proveedor Uno / Hospedaje Fase Nacional LTTB / Torneo Uno / 104",
+        "Proveedor Uno / Hospedaje Fase Nacional LTTB / Torneo Uno / 104",
         "G-SIN-DOCUMENTO / Hospedaje Fase Nacional LTTB",
     ]
 
@@ -377,6 +384,7 @@ def test_coi_metadata_and_manifest_neutralize_spreadsheet_formulas():
         poliza_operation_reference="=1+1",
         poliza_party_name="+Proveedor",
         poliza_context_description="@Proyecto",
+        concepto="=2+2",
     )
     workbook = load_workbook(
         io.BytesIO(
@@ -392,9 +400,10 @@ def test_coi_metadata_and_manifest_neutralize_spreadsheet_formulas():
 
     sheet = workbook["Poliza COI"]
     assert [sheet[cell].value for cell in ("C2", "D2", "E2")] == [None] * 3
-    assert sheet["C3"].value == (
-        "Beneficiario: +Proveedor / Hospedaje Fase Nacional LTTB / @Proyecto / =1+1"
-    )
+    assert sheet["C3"].value == "+Proveedor / =2+2 / @Proyecto / =1+1"
+    assert sheet["C3"].data_type == "s"
+    assert sheet["D4"].value == "=2+2"
+    assert sheet["D4"].data_type == "s"
     assert [cell.value for cell in workbook["Manifest"][2]] == [
         "'=1+1",
         "'+Proveedor",
@@ -403,6 +412,14 @@ def test_coi_metadata_and_manifest_neutralize_spreadsheet_formulas():
 
 def test_generated_xlsx_round_trips_beneficiary_and_complete_compact_context():
     expense = _expense(
+        total=116.0,
+        subtotal_amount=100.0,
+        iva_amount=16.0,
+        cuenta_iva="1180-001-001",
+        cfdi_uuid="00000000-0000-4000-8000-000000000001",
+        rfc_emisor="AAA010101AAA",
+        rfc_receptor="BBB010101BBB",
+        export_reference="G-PRUEBA",
         poliza_group_key="informe:1",
         poliza_reference="I-26000001",
         poliza_description="Informe de Gastos I-26000001",
@@ -422,6 +439,41 @@ def test_generated_xlsx_round_trips_beneficiary_and_complete_compact_context():
     assert parsed[0].concepto_resumen == (
         "Informe de Gastos I-26000001 / Copa Telmex 2026 / 104"
     )
+    assert [
+        (line.cuenta_codigo, line.debe, line.haber) for line in parsed[0].lines
+    ] == [
+        (expense.cuenta_contable, 100.0, None),
+        (expense.cuenta_iva, 16.0, None),
+        (expense.cuenta_contrapartida, None, 116.0),
+    ]
+    assert [line.concepto for line in parsed[0].lines] == [expense.concepto] * 3
+    assert parsed[0].cfdi.cfdi_uuid == expense.cfdi_uuid
+    assert parsed[0].cfdi.emisor_rfc == expense.rfc_emisor
+
+
+def test_coi_import_ignores_beneficiary_metadata_when_header_changes():
+    expense = _expense(poliza_party_name="Persona de prueba", export_reference="G-1")
+    workbook = load_workbook(io.BytesIO(generate_coi_poliza_xlsx([expense])))
+    workbook["Poliza COI"]["C3"] = "Encabezado / ajustado / por contabilidad"
+    buffer = io.BytesIO()
+    workbook.save(buffer)
+
+    [parsed] = parse_coi_workbook("editada.xlsx", buffer.getvalue())
+
+    assert parsed.beneficiario_nombre is None
+    assert parsed.concepto_resumen == "Encabezado / ajustado / por contabilidad"
+
+
+def test_coi_import_reads_previous_tagged_workbook_without_hidden_metadata():
+    workbook = load_workbook(io.BytesIO(generate_coi_poliza_xlsx([_expense()])))
+    workbook["Poliza COI"]["C3"] = "Beneficiario: Persona de prueba / Motivo"
+    buffer = io.BytesIO()
+    workbook.save(buffer)
+
+    [parsed] = parse_coi_workbook("anterior.xlsx", buffer.getvalue())
+
+    assert parsed.beneficiario_nombre == "Persona de prueba"
+    assert parsed.concepto_resumen == "Motivo"
 
 
 def test_coi_import_keeps_legacy_unlabeled_description_semantics():

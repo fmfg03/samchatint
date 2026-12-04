@@ -908,7 +908,7 @@ async def export(
         total=amount,
         iva_amount=0,
         subtotal_amount=amount,
-        concepto=concept,
+        concepto=description,
         cuenta_contable=book["debit"],
         cuenta_contrapartida=book["credit"],
         poliza_description=f"{company_name} / {concept}",

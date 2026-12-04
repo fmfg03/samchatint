@@ -357,7 +357,7 @@ async def test_cut_download_actual_format_and_read_only(format):
         sheet = workbook["Poliza COI"]
         assert [sheet[cell].value for cell in ("C2", "D2", "E2")] == [None] * 3
         assert sheet["C3"].value == (
-            "Beneficiario: Beneficiaria congelada / Corte AMEX initial · I-1 / "
+            "Beneficiaria congelada / Corte AMEX initial · I-1 / "
             "Torneo congelado / OP-FROZEN"
         )
         assert [
