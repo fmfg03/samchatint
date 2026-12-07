@@ -50,9 +50,11 @@ from .cfdi_expense_link_service import (
     normalize_cfdi_uuid_to_canonical,
 )
 from .cfdi_ingestion_service import (
+    CFDICreditor1218UsageConflict,
     CFDIDuplicateLinkError,
     CFDIConflictError,
     CFDIIngestionError,
+    creditor_1218_reserves_cfdi,
     find_blocking_cfdi_usage,
     find_blocking_cfdi_evidence,
     lock_cfdi_identity,
@@ -897,6 +899,8 @@ async def create_solicitud_terceros_document(
         )
         if matched is not None:
             conflict = await find_blocking_cfdi_usage(session, matched.id)
+            if isinstance(conflict, CFDICreditor1218UsageConflict):
+                raise SolicitudValidationError("duplicate_cfdi", conflict.message())
             if conflict is None:
                 conflict = await find_blocking_cfdi_evidence(
                     session, payload.cfdi_uuid_manual
@@ -1401,6 +1405,8 @@ async def _validate_late_invoice_evidence(
             conflict = await find_blocking_cfdi_usage(
                 session, report.id, exclude_documento_id=documento.id
             )
+            if isinstance(conflict, CFDICreditor1218UsageConflict):
+                raise SolicitudValidationError("duplicate_cfdi", conflict.message())
             if conflict and not shared:
                 raise SolicitudValidationError(
                     "duplicate_cfdi",
@@ -1851,6 +1857,10 @@ async def update_solicitud_terceros_document(
         )
         if matched_cfdi is not None:
             if documento.cfdi_report_id != matched_cfdi.id:
+                if await creditor_1218_reserves_cfdi(session, payload.cfdi_uuid_manual):
+                    raise SolicitudValidationError(
+                        "duplicate_cfdi", CFDICreditor1218UsageConflict().message()
+                    )
                 owns_evidence = await session.scalar(
                     select(Aprobacion.id)
                     .where(

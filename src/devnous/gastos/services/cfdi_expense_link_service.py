@@ -281,7 +281,11 @@ async def bulk_link_pending_documentos_to_cfdi_reports(session: AsyncSession) ->
 
 async def _bulk_link_pending_with_evidence_guard(session: AsyncSession, model) -> int:
     # Local imports preserve the canonical owners without an ingestion/link cycle.
-    from .cfdi_ingestion_service import find_blocking_cfdi_evidence, lock_cfdi_identity
+    from .cfdi_ingestion_service import (
+        creditor_1218_reserves_cfdi,
+        find_blocking_cfdi_evidence,
+        lock_cfdi_identity,
+    )
     from .documento_service import (
         SolicitudValidationError,
         validate_shared_cfdi_payment_amount,
@@ -348,6 +352,8 @@ async def _bulk_link_pending_with_evidence_guard(session: AsyncSession, model) -
                     .with_for_update()
                 )
             await lock_cfdi_identity(session, fiscal_uuid)
+            if await creditor_1218_reserves_cfdi(session, fiscal_uuid):
+                continue
             owners = (
                 (
                     await session.execute(

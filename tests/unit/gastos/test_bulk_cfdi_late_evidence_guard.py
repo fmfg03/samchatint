@@ -26,7 +26,7 @@ class Result:
 
 @pytest.mark.parametrize("kind", ["documento", "expense"])
 @pytest.mark.parametrize(
-    "case", ["legacy", "own", "related", "foreign", "shared", "over"]
+    "case", ["legacy", "own", "related", "foreign", "shared", "over", "creditor"]
 )
 async def test_bulk_preserves_evidence_and_only_accepts_confirmed_balance(
     monkeypatch, kind, case
@@ -64,6 +64,7 @@ async def test_bulk_preserves_evidence_and_only_accepts_confirmed_balance(
 
     session.begin_nested = nested
     lock = AsyncMock()
+    creditor = AsyncMock(return_value=case == "creditor")
     reserve = AsyncMock(return_value=None if case == "legacy" else object())
     balance = AsyncMock()
     if case == "over":
@@ -71,6 +72,7 @@ async def test_bulk_preserves_evidence_and_only_accepts_confirmed_balance(
             "cfdi_amount_exceeds_remaining", "Saldo insuficiente"
         )
     monkeypatch.setattr(ingestion, "lock_cfdi_identity", lock)
+    monkeypatch.setattr(ingestion, "creditor_1218_reserves_cfdi", creditor)
     monkeypatch.setattr(ingestion, "find_blocking_cfdi_evidence", reserve)
     monkeypatch.setattr(documents, "validate_shared_cfdi_payment_amount", balance)
     monkeypatch.setattr(
@@ -88,6 +90,9 @@ async def test_bulk_preserves_evidence_and_only_accepts_confirmed_balance(
     assert candidate.cfdi_report_id == (report_id if expected else None)
     assert candidate.cfdi_uuid_manual == fiscal_uuid.lower()
     lock.assert_awaited_once_with(session, fiscal_uuid)
+    creditor.assert_awaited_once_with(session, fiscal_uuid)
+    if case == "creditor":
+        reserve.assert_not_awaited()
     if case in {"shared", "over"}:
         assert balance.await_args.kwargs["requested_amount"] == 400
         assert balance.await_args.kwargs["exclude_documento_id"] == (

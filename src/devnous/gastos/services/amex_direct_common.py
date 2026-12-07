@@ -64,6 +64,9 @@ class DirectResult:
     _sources: dict[Any, Any] = field(default_factory=dict, repr=False)
     _settlements: dict[Any, Any] = field(default_factory=dict, repr=False)
     _prior_proofs: dict[Any, Any] = field(default_factory=dict, repr=False)
+    _creditor_1218_postings: dict[str, dict[str, Any]] = field(
+        default_factory=dict, repr=False
+    )
     _completion: Any = field(default=None, repr=False)
 
 

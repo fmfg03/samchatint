@@ -601,8 +601,8 @@ async def prior_source(
 def historical_cfdi_identity(cfdi: Any) -> dict[str, Any]:
     """Verify real historical XML without manufacturing a new SAT application.
 
-    Called only after an exact posted comprobación credit or report receipt is proven.
-    R1's canonical SAT identity validator and all global usage guards stay intact.
+    Settlement callers prove the original posting separately. The 1218
+    creditor flow also checks current SAT status before using this identity.
     """
     from .cfdi_ingestion_service import validate_cfdi_material_identity
     from .cfdi_parser import parse_cfdi_xml

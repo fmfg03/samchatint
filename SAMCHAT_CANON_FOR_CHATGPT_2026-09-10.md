@@ -540,3 +540,17 @@ vigentes.
 Razón y evidencia de diseño
 [`docs/roadmap/ctt-capture-only-20261124.md`](docs/roadmap/ctt-capture-only-20261124.md).
 La aprobación del diseño no constituye un despliegue ni una carga real.
+
+### 2026-12-07 — AMEX Directo y Acreedores de Plataforma 1218
+
+Aprobación humana el 2026-12-07 del diff y el texto de canon. El cambio
+permite aplicar una sola vez un cargo de Sports pagado por cuenta de 1218. La guía de operación documenta el flujo y sus condiciones de activación.
+Las pruebas locales usaron PostgreSQL y Chromium con datos sintéticos.
+[Guía de operación](docs/operations/amex-direct-acreedores-1218.md)
+
+AMEX Directo puede enviar un cargo pendiente de Sports pagado por cuenta de
+Plataforma 1218 a revisión expresa en la entidad receptora. 1218 confirma el CFDI
+de su propio RFC y la obligación recíproca con respaldo de su COI. El corte de
+Sports conserva el cargo original y reconoce el saldo por cobrar contra el
+pasivo AMEX, con una sola aplicación económica. Cada empresa conserva su evidencia
+y su póliza.
