@@ -332,7 +332,7 @@ async def get_current_empleado(
                 )
             )
     except Exception:
-        logger.debug("Could not verify visibility for the 1218 AMEX inbox")
+        empleado.creditor_1218_visible = False
 
     return empleado
 
