@@ -20,6 +20,7 @@ from ..services import amex_direct_accounting_service as accounting
 from ..services import amex_direct_budget_service as budget
 from ..services import amex_direct_cfdi_search_service as finder
 from ..services import amex_direct_context_service as context
+from ..services import amex_direct_creditor_1218_service as creditor_1218
 from ..services import amex_direct_intake_service as intake
 from ..services import amex_direct_matching_service as matching
 from ..services import amex_direct_no_cfdi_service as no_cfdi
@@ -53,6 +54,19 @@ QUEUE = "/documentos/control-presupuestal/amex-directo"
 _CSRF_KEY = "amex_direct_csrf"
 _MAX_BYTES = 10 * 1024 * 1024
 PARTNER_PAYROLL_PATH = BASE + "/{import_id}/directo/nomina-1218/{item_id}"
+CREDITOR_1218_INBOX = dependencies.CREDITOR_1218_INBOX_PATH
+CREDITOR_1218_SEND = BASE + "/{import_id}/directo/acreedores-1218/enviar"
+_CREDITOR_1218_LABEL = "Enviar a Acreedores de 1218"
+_CREDITOR_1218_STATES = {
+    "pending_1218": "Pendiente de revisión en 1218",
+    "confirmed_1218": "Confirmado en 1218 · pendiente de corte AMEX",
+    "posted": "Incluido en el corte AMEX",
+}
+_CREDITOR_1218_MODES = {
+    "unposted": "CFDI registrado sin póliza",
+    "supplier_payable": "Póliza de proveedor previa · pago con AMEX de Sports comprobado",
+    "already_payable": "Póliza existente a Acreedores–Sports",
+}
 _TREATMENT_LABELS = {
     "benefit_expense": "Prestación absorbida por la empresa",
     "partner_receivable": "Cargo a la cuenta deudora del socio",
@@ -160,6 +174,26 @@ def _stage_label(stage: str | None) -> str:
 
 def _reason(code: str | None) -> str:
     return {
+        "creditor_1218_charge_ineligible": "Selecciona cargos de Sports pendientes, sin una aplicación fiscal o presupuestal incompatible.",
+        "creditor_1218_selection_required": "Selecciona los cargos y confirma su envío a Acreedores de 1218.",
+        "creditor_1218_reason_required": "Captura un motivo de hasta 1000 caracteres.",
+        "creditor_1218_handoff_conflict": "Ya existe un envío para uno de los cargos de la selección. Actualiza el estado antes de continuar.",
+        "creditor_1218_handoff_missing": "El cargo seleccionado no está en la bandeja de 1218.",
+        "creditor_1218_invoice_not_found": "El UUID no identifica un CFDI de ingreso en MXN para el RFC de Plataforma 1218.",
+        "creditor_1218_amount_mismatch": "El importe total del CFDI de 1218 debe coincidir con el cargo AMEX.",
+        "creditor_1218_invoice_already_used": "El CFDI tiene una aplicación existente. Revisa el vínculo antes de continuar.",
+        "creditor_1218_sat_status_required": "Se requiere una consulta SAT con resultado vigente para el CFDI de 1218.",
+        "creditor_1218_account_required": "Finanzas debe revisar las cuentas configuradas para Sports y 1218.",
+        "creditor_1218_open_period_required": "La fecha contable requiere un periodo abierto.",
+        "creditor_1218_existing_coi_required": "Selecciona una póliza COI registrada que corresponda a este CFDI y a la empresa 1218.",
+        "creditor_1218_coi_balance_mismatch": "El saldo o la cuenta de la póliza COI difiere de la evidencia de este cargo.",
+        "creditor_1218_invoice_accounting_mismatch": "La factura y su desglose contable requieren revisión antes de generar la póliza de 1218.",
+        "creditor_1218_decision_conflict": "El cargo ya tiene una decisión con otros datos. Revisa la decisión conservada.",
+        "creditor_1218_preview_changed": "Cambió la evidencia de 1218. Revisa la aplicación de nuevo antes de confirmar.",
+        "creditor_1218_source_changed": "Cambió la evidencia del cargo enviado a 1218. Finanzas debe revisarla antes de cerrar.",
+        "creditor_1218_review_required": "El cargo está pendiente de revisión en Acreedores de 1218.",
+        "creditor_1218_incompatible_source": "El cargo enviado a 1218 conserva un vínculo o estado incompatible. Revisa su evidencia antes de confirmar.",
+        "creditor_1218_export_unavailable": "La descarga se habilita cuando se confirme el corte AMEX y exista una póliza nueva de 1218.",
         "account_treatment_policy_unconfigured": "Finanzas debe habilitar el catálogo autorizado de tratamientos, partidas y cuentas antes de continuar.",
         "benefit_budget_catalog_unconfigured": "Las prestaciones requieren un catálogo de partidas autorizado. Finanzas debe configurarlo; no hace falta capturar un proyecto ficticio.",
         "account_treatment_head_conflict": "Cambió el tratamiento del cargo. Revisa la decisión vigente y vuelve a previsualizar.",
@@ -521,6 +555,23 @@ def _redirect(
     if error:
         parameters["error_msg"] = message
     return RedirectResponse(f"{BASE}/{import_id}/directo?{urlencode(parameters)}", 303)
+
+
+def _creditor_send_form(
+    request: Request, import_id: UUID, version: int, versions
+) -> str:
+    return (
+        "<details><summary>"
+        + _CREDITOR_1218_LABEL
+        + "</summary>"
+        + _open(request, import_id, "acreedores-1218/enviar", version)
+        + _hidden("expected_versions", json.dumps(versions))
+        + '<div class="direct-copy-selection"></div>'
+        + '<label>Motivo del envío<input name="reason" required maxlength="1000"></label>'
+        + _confirm("Confirmo el envío de los cargos seleccionados a revisión en 1218")
+        + _submit(_CREDITOR_1218_LABEL)
+        + "</form></details>"
+    )
 
 
 def _html(
@@ -1021,6 +1072,7 @@ def _row(
     bucket: str = "review",
     disabled: bool = False,
     partner_payroll_url: str = "",
+    creditor_handoff: dict | None = None,
 ) -> str:
     kind = {
         "debit": "Cargo",
@@ -1108,6 +1160,20 @@ def _row(
             f'<br>Versión: {_text(getattr(item, "budget_version_label", None) or item.budget_version_id)}'
         )
         account_label = "Gasto"
+    accounting_status = _stage_label(item.accounting_status)
+    if creditor_handoff:
+        select_item = ""
+        classification = "Acreedores de 1218"
+        fiscal = (
+            "CFDI revisado en 1218"
+            if creditor_handoff["state"] != "pending_1218"
+            else "CFDI por revisar en 1218"
+        )
+        budget_cell = "No aplica: cargo a 1218"
+        account_label = "Cuenta por cobrar a 1218"
+        accounting_status = _CREDITOR_1218_STATES.get(
+            creditor_handoff["state"], "Pendiente de revisión en 1218"
+        )
     payroll_link = ""
     if (
         partner_payroll_url
@@ -1128,7 +1194,7 @@ def _row(
         f"<td>{classification}</td>"
         f"<td>{budget_cell}</td>"
         f"<td>{account_label}: {_text(item.account_code)}<br>Pasivo tarjeta: {_text(item.liability_code)}</td>"
-        f'<td>{_stage_label(item.accounting_status)}<br>{_text(", ".join(map(str, item.recognized_poliza_ids)) if item.recognized_poliza_ids else None)}{payroll_link}</td></tr>'
+        f'<td>{accounting_status}<br>{_text(", ".join(map(str, item.recognized_poliza_ids)) if item.recognized_poliza_ids else None)}{payroll_link}</td></tr>'
     )
 
 
@@ -1213,6 +1279,31 @@ async def direct_statement(
         )
     )
     statement, ctx = view.statement, view.context
+    creditor_send_allowed = finance and creditor_1218.can_send(_actor_id(actor), ctx)
+    creditor_review_allowed = bool(getattr(actor, "creditor_1218_visible", False))
+    creditor_handoffs = (
+        await _call(
+            creditor_1218.list_for_statement(
+                session, actor_id=_actor_id(actor), import_id=import_id
+            )
+        )
+        if creditor_send_allowed or creditor_review_allowed
+        else {}
+    )
+    # Card readers can see that a charge was sent, without seeing 1218 fiscal data.
+    credit_status = (preview.progress or {}).get("creditor_1218_items", {})
+    cut_snapshot = getattr(preview.cut or view.cut, "snapshot_json", None) or {}
+    posted_to_1218 = {
+        part.get("direct_item_id")
+        for part in cut_snapshot.get("partidas", ())
+        if part.get("coverage_kind") == "creditor_1218"
+    }
+    for item in view.items:
+        observed = credit_status.get(str(item.id))
+        if str(item.id) in posted_to_1218:
+            creditor_handoffs[item.id] = {"state": "posted"}
+        elif observed in {"pending", "confirmed"}:
+            creditor_handoffs.setdefault(item.id, {"state": f"{observed}_1218"})
     body = workspace_steps(
         finalized=bool(
             view.cut
@@ -1295,6 +1386,7 @@ async def direct_statement(
     )
     pending_invoice = sum(
         item.movement_kind == "debit"
+        and item.id not in creditor_handoffs
         and _no_cfdi_decision(item).get("action") != "declare"
         and item.match_status != "matched"
         and item.accounting_status != "recognized"
@@ -1306,6 +1398,7 @@ async def direct_statement(
     )
     pending_budget = sum(
         item.movement_kind == "debit"
+        and item.id not in creditor_handoffs
         and item.accounting_status != "recognized"
         and _treatment_kind(item) in {"benefit_expense", "project_expense"}
         and item.budget_status != "assigned"
@@ -1315,6 +1408,11 @@ async def direct_statement(
         f"<p>Pendientes de factura: {pending_invoice} · Sin CFDI declarados: {active_no_cfdi}. "
         f"Pendientes de presupuesto: {pending_budget} · Pendientes de contabilización: {pending_accounting}.</p>"
     )
+    if creditor_handoffs:
+        pending_1218 = sum(
+            row["state"] == "pending_1218" for row in creditor_handoffs.values()
+        )
+        body += f"<p>Pendientes de revisión en 1218: {pending_1218}</p>"
     summary, buckets = workspace_summary(view.items, preview)
     body += (
         summary
@@ -1322,17 +1420,26 @@ async def direct_statement(
         + '<p id="direct-selection-count" role="status">0 cargos seleccionados</p>'
         + workspace_toolbar(
             classification=classification_allowed,
-            treatment=treatment_allowed,
+            treatment=treatment_allowed or creditor_send_allowed,
             finance=finance,
             frozen=frozen,
         )
     )
-    if treatment_allowed and not frozen:
-        body += dialog_source(
-            "treatment",
+    if (treatment_allowed or creditor_send_allowed) and not frozen:
+        treatment_body = (
             _treatment_form(
                 request, import_id, _source_version(view), versions, treatment_options
-            ),
+            )
+            if treatment_allowed
+            else ""
+        )
+        if creditor_send_allowed:
+            treatment_body += _creditor_send_form(
+                request, import_id, _source_version(view), versions
+            )
+        body += dialog_source(
+            "treatment",
+            treatment_body,
         )
     elif treatment_message and not frozen:
         body += '<p role="status">' + escape(treatment_message) + "</p>"
@@ -1362,6 +1469,7 @@ async def direct_statement(
                 _suggestion_summary(import_id, suggested.get(str(item.id))),
                 bucket=row_bucket(item, preview),
                 disabled=frozen,
+                creditor_handoff=creditor_handoffs.get(item.id),
                 partner_payroll_url=(
                     PARTNER_PAYROLL_PATH.format(import_id=import_id, item_id=item.id)
                     if payroll_start
@@ -1389,7 +1497,9 @@ async def direct_statement(
                         )
                         + "</td></tr>"
                     )
-                    if item.movement_kind == "debit" and not frozen
+                    if item.movement_kind == "debit"
+                    and not frozen
+                    and item.id not in creditor_handoffs
                     else "</td></tr>"
                 ),
             )
@@ -2868,6 +2978,348 @@ async def direct_export(
 ):
     """Download a frozen cut through its explicit export path."""
     return await _direct_download(import_id, export_format, session, actor)
+
+
+@router.post(CREDITOR_1218_SEND)
+async def direct_creditor_1218_send(
+    import_id: UUID,
+    request: Request,
+    session: AsyncSession = Depends(get_db_session),
+    actor: Empleado = Depends(get_current_empleado),
+):
+    """Send the selected source versions for review by 1218."""
+    _require_finance_actor(actor)
+    form = await _form(request)
+    item_ids, versions = _selection(form)
+    if not _confirmed(form):
+        raise HTTPException(422, "Confirma el envío de los cargos seleccionados.")
+    try:
+        await _call(
+            creditor_1218.send(
+                session,
+                actor_id=_actor_id(actor),
+                import_id=import_id,
+                item_ids=item_ids,
+                expected_versions=versions,
+                expected_source_version=_version(form),
+                reason=_value(form, "reason", required=True),
+                confirmed=True,
+            )
+        )
+        await session.commit()
+    except Exception:
+        await session.rollback()
+        raise
+    return _redirect(import_id, "Cargos enviados a revisión en Acreedores de 1218.")
+
+
+def _require_creditor_1218_reviewer(actor: Empleado) -> UUID:
+    _require_finance_actor(actor)
+    actor_id = _actor_id(actor)
+    if not creditor_1218.can_review(actor_id):
+        raise HTTPException(403, "Se requiere acceso a Acreedores de Plataforma 1218.")
+    return actor_id
+
+
+def _creditor_1218_link(item_id: UUID) -> str:
+    return f"{CREDITOR_1218_INBOX}/{UUID(str(item_id))}"
+
+
+async def _creditor_1218_item(session: AsyncSession, actor_id: UUID, item_id: UUID):
+    rows = await _call(creditor_1218.inbox(session, actor_id=actor_id, item_id=item_id))
+    if not rows:
+        raise HTTPException(404, "El cargo de 1218 no está disponible.")
+    return rows[0]
+
+
+def _creditor_1218_status(row: dict) -> str:
+    return _CREDITOR_1218_STATES.get(row["state"], "Pendiente de revisión")
+
+
+def _creditor_1218_description(row: dict) -> str:
+    return (
+        f"<p>{_text(row['description'])} · {_text(row['charge_date'])} · {_text(row['amount'])} MXN</p>"
+        f"<p>Estado AMEX de origen: {_text(row['import_id'])}<br>"
+        f"Cargo: {_text(row['item_id'])}<br>"
+        f"Motivo del envío: {_text(row['reason'])}</p>"
+        f'<p role="status">{_creditor_1218_status(row)}</p>'
+    )
+
+
+def _creditor_1218_review_form(request: Request, base: str, values: dict) -> str:
+    modes = "".join(
+        f'<option value="{mode}"'
+        + (" selected" if mode == values.get("mode") else "")
+        + f">{label}</option>"
+        for mode, label in _CREDITOR_1218_MODES.items()
+    )
+    fields = "".join(
+        f'<label>{label}<input type="{kind}" name="{name}"'
+        f' value="{escape(str(values.get(name) or ""), quote=True)}" {attrs}></label>'
+        for name, kind, label, attrs in (
+            (
+                "fiscal_uuid",
+                "text",
+                "UUID fiscal del CFDI registrado en 1218",
+                'maxlength="36" required',
+            ),
+            ("accounting_date", "date", "Fecha contable de 1218", "required"),
+            (
+                "coi_reference",
+                "text",
+                "ID de póliza COI registrada en 1218 (si existe)",
+                'maxlength="36"',
+            ),
+            ("reason", "text", "Motivo de la aplicación", 'maxlength="1000" required'),
+        )
+    )
+    return (
+        f'<form class="direct-form" method="post" action="{base}/previsualizar">'
+        + _csrf(request)
+        + '<label>Estado contable del CFDI<select name="mode" required>'
+        + '<option value="">Selecciona según la evidencia contable</option>'
+        + modes
+        + "</select></label>"
+        + fields
+        + '<label><input type="checkbox" name="consult_sat" value="true"> '
+        + "Autorizo consultar la vigencia SAT de esta factura si hace falta</label>"
+        + _submit("Revisar aplicación")
+        + "</form>"
+    )
+
+
+@router.get(CREDITOR_1218_INBOX)
+async def creditor_1218_inbox(
+    session: AsyncSession = Depends(get_db_session),
+    actor: Empleado = Depends(get_current_empleado),
+):
+    """List the AMEX handoffs readable by the receiving company."""
+    actor_id = _require_creditor_1218_reviewer(actor)
+    rows = await _call(creditor_1218.inbox(session, actor_id=actor_id))
+    body = "<p>Cargos AMEX enviados por Sports para reconocer el saldo a su favor.</p>"
+    if not rows:
+        return _html(
+            "Acreedores de 1218", body + "<p>No hay cargos enviados.</p>", actor
+        )
+    body += (
+        '<div class="direct-table table-shell"><table><thead><tr>'
+        "<th>Fecha</th><th>Referencia del cargo</th><th>Importe</th><th>Estado</th>"
+        "<th>Acción</th></tr></thead><tbody>"
+    )
+    for row in rows:
+        detail = _creditor_1218_link(row["item_id"])
+        body += (
+            f"<tr><td>{_text(row['charge_date'])}</td><td>{_text(row['description'])}</td>"
+            f"<td>{_text(row['amount'])} MXN</td><td>{_creditor_1218_status(row)}</td>"
+            f'<td><a href="{detail}">Abrir cargo</a></td></tr>'
+        )
+    return _html("Acreedores de 1218", body + "</tbody></table></div>", actor)
+
+
+@router.get(CREDITOR_1218_INBOX + "/{item_id}")
+async def creditor_1218_detail(
+    item_id: UUID,
+    request: Request,
+    session: AsyncSession = Depends(get_db_session),
+    actor: Empleado = Depends(get_current_empleado),
+):
+    """Open the charge sent to the receiving company."""
+    actor_id = _require_creditor_1218_reviewer(actor)
+    row = await _creditor_1218_item(session, actor_id, item_id)
+    base = _creditor_1218_link(item_id)
+    body = (
+        f'<p><a href="{CREDITOR_1218_INBOX}">Volver a Acreedores de 1218</a></p>'
+        + _creditor_1218_description(row)
+    )
+    if request.query_params.get("vigencia_consultada") == "1":
+        body += '<p role="status">Consulta SAT realizada. El corte AMEX exige una respuesta vigente.</p>'
+    if row["state"] == "pending_1218":
+        body += _creditor_1218_review_form(request, base, {})
+    elif row.get("decision_id"):
+        body += f"<p>CFDI de 1218: {_text(row['fiscal_uuid'])}</p>"
+        if row.get("coi_reference"):
+            body += f"<p>Póliza COI vinculada: {_text(row['coi_reference'])}</p>"
+        if row["state"] == "posted" and row.get("mode") != "already_payable":
+            body += f'<p><a href="{base}/exportar.xlsx">Descargar COI de 1218</a></p>'
+        elif row["state"] == "confirmed_1218":
+            body += (
+                f'<form class="direct-form" method="post" action="{base}/vigencia">'
+                + _csrf(request)
+                + _confirm("Autorizo consultar el SAT para este CFDI de 1218")
+                + _submit("Consultar vigencia del CFDI")
+                + "</form>"
+            )
+    return _html("Revisar cargo en Acreedores de 1218", body, actor)
+
+
+async def _consult_creditor_1218_status(session, actor_id, item_id, fiscal_uuid):
+    factory = dependencies._db_session_maker
+    if factory is None:
+        raise HTTPException(503, "La consulta SAT no está disponible.")
+    await session.rollback()
+    await _call(
+        creditor_1218.consult_status(
+            factory, actor_id=actor_id, item_id=item_id, fiscal_uuid=fiscal_uuid
+        )
+    )
+
+
+@router.post(CREDITOR_1218_INBOX + "/{item_id}/vigencia")
+async def creditor_1218_refresh_status(
+    item_id: UUID,
+    request: Request,
+    session: AsyncSession = Depends(get_db_session),
+    actor: Empleado = Depends(get_current_empleado),
+):
+    """Refresh the already-linked CFDI before the Sports cut."""
+    actor_id = _require_creditor_1218_reviewer(actor)
+    form = await _form(request)
+    if not _confirmed(form):
+        raise HTTPException(422, "Confirma la consulta SAT del CFDI de 1218.")
+    row = await _creditor_1218_item(session, actor_id, item_id)
+    if row["state"] != "confirmed_1218" or not row.get("fiscal_uuid"):
+        raise HTTPException(
+            409, "El cargo debe estar confirmado en 1218 y pendiente de corte AMEX."
+        )
+    await _consult_creditor_1218_status(session, actor_id, item_id, row["fiscal_uuid"])
+    return RedirectResponse(
+        _creditor_1218_link(item_id) + "?vigencia_consultada=1", 303
+    )
+
+
+@router.post(CREDITOR_1218_INBOX + "/{item_id}/previsualizar")
+@router.post(CREDITOR_1218_INBOX + "/{item_id}/confirmar")
+async def creditor_1218_review(
+    item_id: UUID,
+    request: Request,
+    session: AsyncSession = Depends(get_db_session),
+    actor: Empleado = Depends(get_current_empleado),
+):
+    """Preview the exact evidence and record an explicit confirmation."""
+    actor_id = _require_creditor_1218_reviewer(actor)
+    form = await _form(request)
+    confirm = request.url.path.endswith("/confirmar")
+    if confirm and not _confirmed(form):
+        raise HTTPException(
+            422, "Confirma la revisión del CFDI y de la cuenta acreedora."
+        )
+    mode = _value(form, "mode", required=True)
+    if mode not in _CREDITOR_1218_MODES:
+        raise HTTPException(422, "Selecciona el estado contable del CFDI.")
+    try:
+        accounting_date = date.fromisoformat(
+            _value(form, "accounting_date", required=True)
+        )
+    except ValueError:
+        raise HTTPException(422, "Captura una fecha contable válida.") from None
+    fiscal_uuid = str(_uuid(form, "fiscal_uuid")).upper()
+    coi_reference = _optional_uuid(form, "coi_reference")
+    if mode == "unposted" and coi_reference:
+        raise HTTPException(
+            422, "Deja vacío el ID de COI cuando el CFDI siga sin póliza."
+        )
+    if mode != "unposted" and not coi_reference:
+        raise HTTPException(422, "Captura el ID de la póliza COI registrada en 1218.")
+    values = {
+        "fiscal_uuid": fiscal_uuid,
+        "accounting_date": accounting_date,
+        "reason": _value(form, "reason", required=True),
+        "mode": mode,
+        "coi_reference": str(coi_reference) if coi_reference else "",
+    }
+    base = _creditor_1218_link(item_id)
+    try:
+        if not confirm and _confirmed(form, "consult_sat"):
+            await _consult_creditor_1218_status(session, actor_id, item_id, fiscal_uuid)
+        preview = await _call(
+            creditor_1218.review(
+                session,
+                actor_id=actor_id,
+                item_id=item_id,
+                **values,
+                confirm_key=(
+                    _value(form, "confirm_key", required=True) if confirm else None
+                ),
+            )
+        )
+        if confirm:
+            await session.commit()
+            return RedirectResponse(base, status_code=303)
+        await session.rollback()
+    except HTTPException as exc:
+        await session.rollback()
+        if exc.status_code != 409:
+            raise
+        row = await _creditor_1218_item(session, actor_id, item_id)
+        body = (
+            f'<p role="alert">{_text(exc.detail)}</p>'
+            f'<p><a href="{base}">Volver al cargo de 1218</a></p>'
+            + _creditor_1218_description(row)
+        )
+        if row["state"] == "pending_1218":
+            body += _creditor_1218_review_form(request, base, values)
+        response = _html("Revisar cargo en Acreedores de 1218", body, actor)
+        response.status_code = 409
+        return response
+    except Exception:
+        await session.rollback()
+        raise
+    if preview.get("decision_id"):
+        return RedirectResponse(base, status_code=303)
+
+    body = (
+        f'<p><a href="{base}">Volver al cargo de 1218</a></p>'
+        f"<p>CFDI: {_text(preview['fiscal_uuid'])} · {_text(preview['amount'])} MXN</p>"
+        f"<p>Estado contable: {_CREDITOR_1218_MODES[mode]}</p>"
+    )
+    if preview.get("coi_reference"):
+        body += f"<p>Póliza COI de referencia: {_text(preview['coi_reference'])}</p>"
+    if preview["lines"]:
+        body += "<table><thead><tr><th>Cuenta</th><th>Debe</th><th>Haber</th></tr></thead><tbody>"
+        for line in preview["lines"]:
+            body += (
+                "<tr>"
+                + "".join(
+                    f"<td>{_text(line[key])}</td>"
+                    for key in ("account", "debit", "credit")
+                )
+                + "</tr>"
+            )
+        body += "</tbody></table>"
+    body += (
+        f'<form class="direct-form" method="post" action="{base}/confirmar">'
+        + _csrf(request)
+        + "".join(_hidden(key, value) for key, value in values.items())
+        + _hidden("confirm_key", preview["confirm_key"])
+        + _confirm(
+            "Confirmo el CFDI y la obligación de 1218 con Sports según la evidencia revisada"
+        )
+        + _submit("Confirmar aplicación en 1218")
+        + "</form>"
+    )
+    return _html("Confirmar cargo en Acreedores de 1218", body, actor)
+
+
+@router.get(CREDITOR_1218_INBOX + "/{item_id}/exportar.xlsx")
+async def creditor_1218_export(
+    item_id: UUID,
+    session: AsyncSession = Depends(get_db_session),
+    actor: Empleado = Depends(get_current_empleado),
+):
+    """Download a single frozen 1218 COI output through receiving-company scope."""
+    actor_id = _require_creditor_1218_reviewer(actor)
+    content, filename = await _call(
+        creditor_1218.export(session, actor_id=actor_id, item_id=item_id)
+    )
+    return Response(
+        content,
+        media_type=partner_payroll.XLSX_MIME,
+        headers={
+            "Content-Disposition": f"attachment; filename*=UTF-8''{quote(filename, safe='')}",
+            "Cache-Control": "no-store",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
 
 
 _COI_PARTNER_FIELDS = (

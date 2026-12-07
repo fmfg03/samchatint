@@ -476,7 +476,13 @@ from ..utils.receipt_bytes import (
     load_adjunto_payload_bytes,
     resolve_media_type,
 )
-from .dependencies import get_current_empleado, get_db_session, has_permission, require_admin_finanzas
+from .dependencies import (
+    CREDITOR_1218_INBOX_PATH,
+    get_current_empleado,
+    get_db_session,
+    has_permission,
+    require_admin_finanzas,
+)
 from .block_messages import (
     ExpenseBlockRoute,
     duplicate_invoice_message,
@@ -13272,6 +13278,8 @@ def render_top_navigation(current_empleado: Empleado, active_area: Optional[str]
         links.append(("/panel/operaciones-console", "Operaciones", "operacion"))
     if can_nav("admin.contabilidad", ('finanzas', 'admin', 'superadmin', 'super_admin')):
         links.append(("/admin/contabilidad/estado", "Contabilidad", "contabilidad"))
+    if bool(getattr(current_empleado, "creditor_1218_visible", False)):
+        links.append((CREDITOR_1218_INBOX_PATH, "Acreedores de 1218", "acreedores_1218"))
     if can_nav("admin.nomina", ('finanzas', 'admin', 'superadmin', 'super_admin')):
         links.append(("/admin/nomina/prenomina", "Nómina", "nomina"))
     if can_nav("admin.gastos.dashboard", ('finanzas', 'admin', 'superadmin', 'super_admin')):

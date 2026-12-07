@@ -55,6 +55,7 @@ from .amex_direct_common import (
     money,
     record_event,
 )
+from .amex_direct_creditor_1218_service import load_handoffs, sports_posting
 from .amex_direct_effective_source_service import (
     effective_source_for_item,
     load_effective_sources,
@@ -262,6 +263,7 @@ async def _prepare(
         result.status = "existing"
         result.source_key = cut.source_hash
         return result
+    creditor_handoffs = await load_handoffs(session, import_id)
     expenses = (
         await load_expenses(
             session,
@@ -318,6 +320,7 @@ async def _prepare(
     prior_proofs = {}
     account_treatments = {}
     partner_receivables = {}
+    creditor_postings = {}
     benefit_budget_scopes = {}
     if not context:
         reasons.append("contexto_fiscal_pendiente")
@@ -347,6 +350,7 @@ async def _prepare(
         decision = active_decision(item, heads)
         account_decision = active_account_treatment(item, treatment_heads)
         kind = treatment_kind(item, treatment_heads)
+        creditor_handoff = creditor_handoffs.get(item.id)
         fact = {
             "item_id": item.id,
             "no_cfdi_decision": decision_snapshot(decision) if decision else None,
@@ -376,6 +380,44 @@ async def _prepare(
                 reasons.append("credit_exclusion_required")
         elif sources[item.id].movement_kind != "debit" or not expense:
             reasons.append("statement_row_unresolved")
+        elif creditor_handoff:
+            fact["creditor_1218_handoff_id"] = creditor_handoff.id
+            try:
+                if (
+                    decision
+                    or account_decision
+                    or item.accounting_status == "recognized"
+                    or await selected_origin(session, item)
+                    or await covered_source_proof(session, expense)
+                ):
+                    raise DirectConflict("creditor_1218_incompatible_source")
+                if not creditor_handoff.decision:
+                    raise DirectConflict("creditor_1218_review_required")
+                reason = await activation_reason(session, [expense])
+                if reason:
+                    raise DirectConflict(reason)
+                lines, proof = await sports_posting(
+                    session,
+                    creditor_handoff,
+                    item,
+                    sources[item.id],
+                    expense,
+                    context,
+                    liability,
+                    locked=locked,
+                )
+                journal.extend(lines)
+                creditor_posting = {
+                    "id": str(creditor_handoff.decision.id),
+                    "sports_receivable_account_id": str(
+                        creditor_handoff.decision.sports_receivable_account_id
+                    ),
+                    "proof": proof,
+                }
+                creditor_postings[str(item.id)] = creditor_posting
+                fact["creditor_1218_posting"] = creditor_posting
+            except (DirectConflict, DirectAccessError) as exc:
+                reasons.append(str(exc))
         else:
             prior = None
             settlement = None
@@ -625,20 +667,23 @@ async def _prepare(
                 if not decision and kind != "partner_receivable":
                     new.append(expense)
         for code in dict.fromkeys(reasons[first_reason:]):
-            budget_issue = code.startswith("budget_")
+            responsible = "Contabilidad"
+            next_action = "Revisar evidencia y resolver el bloqueo del cargo"
+            if code.startswith("budget_"):
+                responsible = "Control Presupuestal"
+                next_action = (
+                    "Revisar clasificación y asignación de partida presupuestal"
+                )
+            elif code == "creditor_1218_review_required":
+                responsible = "Contabilidad 1218"
+                next_action = "Revisar el cargo en Acreedores de 1218"
             issues.append(
                 {
                     "item_id": str(item.id),
                     "row_number": sources[item.id].source_json.get("row_number"),
                     "reason": code,
-                    "responsible": (
-                        "Control Presupuestal" if budget_issue else "Contabilidad"
-                    ),
-                    "next_action": (
-                        "Revisar clasificación y asignación de partida presupuestal"
-                        if budget_issue
-                        else "Revisar evidencia y resolver el bloqueo del cargo"
-                    ),
+                    "responsible": responsible,
+                    "next_action": next_action,
                 }
             )
         facts.append(fact)
@@ -701,6 +746,7 @@ async def _prepare(
                         "settlement",
                         "new_no_cfdi",
                         "partner_receivable",
+                        "creditor_1218",
                     }:
                         continue
                     metadata = line.get("raw_row_json") or {}
@@ -746,6 +792,7 @@ async def _prepare(
         and not prior_proofs
         and not no_cfdi
         and not partner_receivables
+        and not creditor_postings
     ):
         reasons.append("statement_has_no_debit_activity")
     if partner_receivables:
@@ -875,14 +922,16 @@ async def _prepare(
         "no_cfdi_count": len(no_cfdi),
         "new_count": len(new)
         + len(no_cfdi)
-        + sum(i not in no_cfdi for i in partner_receivables),
+        + sum(i not in no_cfdi for i in partner_receivables)
+        + len(creditor_postings),
         "partner_receivable_count": len(partner_receivables),
         "settlement_count": len(settlements),
         "completion_only": bool(prior_proofs)
         and not new
         and not settlements
         and not no_cfdi
-        and not partner_receivables,
+        and not partner_receivables
+        and not creditor_postings,
         "prior_count": sum(bool(v) for v in proofs.values()),
         "lines": _freeze_lines(journal),
     }
@@ -897,6 +946,12 @@ async def _prepare(
         result.progress["partner_receivable_items"] = [
             str(k) for k in partner_receivables
         ]
+    if creditor_handoffs:
+        result.progress["creditor_1218_items"] = {
+            str(item_id): ("confirmed" if handoff.decision else "pending")
+            for item_id, handoff in creditor_handoffs.items()
+        }
+    result._creditor_1218_postings = creditor_postings
     result._settlements = settlements
     result._prior_proofs = prior_proofs
     result._sources = sources
@@ -965,6 +1020,7 @@ async def confirm_direct_accounting(
         return DirectResult("pending", "accounting_date_outside_statement")
     from samchat.budgets.service import _date_in_edition_year
 
+    creditor_postings = result._creditor_1218_postings
     if any(
         not _date_in_edition_year(accounting_date, item.edition_year)
         for item in result.items
@@ -972,6 +1028,7 @@ async def confirm_direct_accounting(
         and not result._proofs.get(item.id)
         and item.id not in result._settlements
         and str(item.id) not in result.progress.get("partner_receivable_items", [])
+        and str(item.id) not in creditor_postings
     ):
         return DirectResult("pending", "accounting_date_outside_budget_edition")
     if result.progress.get("completion_only"):
@@ -1012,32 +1069,50 @@ async def confirm_direct_accounting(
         for item in result.items:
             expense = result._expenses.get(sources[item.id].imported_expense_id)
             prior = result._proofs.get(item.id)
-            coverage = (
-                "credit_exclusion"
-                if sources[item.id].movement_kind == "credit"
-                else (
-                    "prior"
-                    if prior
-                    else (
-                        "settlement"
-                        if item.id in result._settlements
-                        else (
-                            "partner_receivable"
-                            if str(item.id)
-                            in result.progress.get("partner_receivable_items", [])
-                            else (
-                                "new_no_cfdi"
-                                if str(item.id)
-                                in result.progress.get("no_cfdi_decisions", {})
-                                else "new"
-                            )
-                        )
-                    )
-                )
-            )
+            item_key = str(item.id)
+            creditor_posting = creditor_postings.get(item_key)
+            if sources[item.id].movement_kind == "credit":
+                coverage = "credit_exclusion"
+            elif prior:
+                coverage = "prior"
+            elif item.id in result._settlements:
+                coverage = "settlement"
+            elif creditor_posting:
+                coverage = "creditor_1218"
+            elif item_key in result.progress.get("partner_receivable_items", []):
+                coverage = "partner_receivable"
+            elif item_key in result.progress.get("no_cfdi_decisions", {}):
+                coverage = "new_no_cfdi"
+            else:
+                coverage = "new"
             consumption = prior
-            if coverage in {"new", "new_no_cfdi", "partner_receivable"}:
+            if coverage in {
+                "new",
+                "new_no_cfdi",
+                "partner_receivable",
+                "creditor_1218",
+            }:
                 assert expense is not None
+                if creditor_posting:
+                    classification = {
+                        "treatment": "creditor_1218",
+                        "creditor_1218_decision_id": creditor_posting["id"],
+                        "sports_receivable_account_id": creditor_posting[
+                            "sports_receivable_account_id"
+                        ],
+                    }
+                elif coverage == "partner_receivable":
+                    classification = {
+                        "treatment": "partner_receivable",
+                        "debtor_account_id": result.progress["account_treatments"][
+                            item_key
+                        ]["debtor_account_id"],
+                    }
+                else:
+                    classification = {
+                        "budget_concept_id": str(item.budget_concept_id),
+                        "budget_assignment_id": str(item.budget_assignment_id),
+                    }
                 consumption = AmexRecognitionConsumption(
                     id=uuid4(),
                     source_kind="statement",
@@ -1050,19 +1125,7 @@ async def confirm_direct_accounting(
                     liability_account_id=result._liability.id,
                     liability_code=result._liability.codigo,
                     classification_json={
-                        **(
-                            {
-                                "treatment": "partner_receivable",
-                                "debtor_account_id": result.progress[
-                                    "account_treatments"
-                                ][str(item.id)]["debtor_account_id"],
-                            }
-                            if coverage == "partner_receivable"
-                            else {
-                                "budget_concept_id": str(item.budget_concept_id),
-                                "budget_assignment_id": str(item.budget_assignment_id),
-                            }
-                        ),
+                        **classification,
                         "context_id": str(result.context.id),
                         **(
                             {"no_cfdi_decision_id": str(item.no_cfdi_decision_id)}
@@ -1212,6 +1275,9 @@ async def confirm_direct_accounting(
                     else None
                 ),
             }
+            if creditor_posting:
+                fact["creditor_1218_decision_id"] = creditor_posting["id"]
+                fact["creditor_1218_proof"] = creditor_posting["proof"]
             if str(item.id) in result.progress.get("account_treatments", {}):
                 fact["account_treatment_decision_id"] = str(
                     item.account_treatment_decision_id

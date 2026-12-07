@@ -5,10 +5,11 @@ Dependencies for route authentication and authorization.
 import json
 import logging
 import os
-from typing import Optional, Any, Set, Iterable
+from typing import Any, Iterable, Optional, Set
 from urllib.parse import quote
 from uuid import UUID
-from fastapi import Depends, HTTPException, Request, Header
+
+from fastapi import Depends, Header, HTTPException, Request
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -22,6 +23,7 @@ from ..services.access_control_service import (
 from ..services.payment_run_service import can_access_payment_run
 
 logger = logging.getLogger(__name__)
+CREDITOR_1218_INBOX_PATH = "/admin/contabilidad/amex/estados/directo/acreedores-1218"
 ROUTE_OWNED_AUTHORIZATION_PREFIXES = ("/direccion/",)
 # These finance controls own their authorization at the route dependency.  Keep
 # this set exact: a profile permission must not turn into broad /admin/finanzas
@@ -315,6 +317,22 @@ async def get_current_empleado(
         )
     except Exception:
         empleado.payment_history_visible = False
+
+    empleado.creditor_1218_visible = False
+    try:
+        if os.environ.get("AMEX_DIRECT_CREDITOR_1218_CONFIG"):
+            from ..services.amex_direct_creditor_1218_service import can_review
+            from ..services.amex_expense_service import FINANCE_AMEX_ROLES
+
+            empleado.creditor_1218_visible = (
+                _normalize_role(empleado.rol) in FINANCE_AMEX_ROLES
+                and can_review(empleado_id)
+                and await can_defer_path_authorization_to_route_guard(
+                    session, empleado, CREDITOR_1218_INBOX_PATH, "GET"
+                )
+            )
+    except Exception:
+        empleado.creditor_1218_visible = False
 
     return empleado
 
