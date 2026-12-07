@@ -693,10 +693,8 @@ def test_documentos_todos_summary_totals_follow_filtered_result_set():
     assert "Monto filtrado" in route
     assert "_currency_totals_html(documents_amount_totals)" in route
     assert "Suma de los documentos visibles en esta vista." in route
-    assert (
-        "El monto cambia al filtrar por estado, tipo, situación o búsqueda."
-        in route
-    )
+    assert "selected_edition," in route
+    assert "report_filters.created_from or report_filters.created_through" in route
 
 
 def test_documentos_todos_rows_have_explicit_review_action():

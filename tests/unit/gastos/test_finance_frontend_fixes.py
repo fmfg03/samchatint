@@ -43,7 +43,8 @@ def test_document_operational_reference_and_sort_stay_aligned():
     assert header.index('data-sort-key="referencia_operaciones"') < header.index('data-sort-key="id_interno"')
     body = block.split('rows_html += f"""', 1)[1].split("</tr>", 1)[0]
     assert body.index('row_values["referencia_operaciones"]') < body.index('doc_id_short')
-    assert 'data-default-sort-index="11"' in block
+    before_concept = header.split('data-sort-key="concepto"', 1)[0]
+    assert f'data-default-sort-index="{before_concept.count("data-sort-key=")}"' in block
 
 
 def test_finance_projection_preserves_real_document_and_expense_references():
