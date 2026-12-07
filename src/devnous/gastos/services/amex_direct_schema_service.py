@@ -204,8 +204,8 @@ async def inspect_amex_direct_schema(
     )
     if creditor_enabled:
         fiscal_shapes = {row[0]: (tuple(row[6]), row[7]) for row in triggers}
-        for name, columns in CREDITOR_1218_FISCAL_TRIGGER_COLUMNS.items():
-            if fiscal_shapes.get(name) != (columns, True):
+        for name, guard_columns in CREDITOR_1218_FISCAL_TRIGGER_COLUMNS.items():
+            if fiscal_shapes.get(name) != (guard_columns, True):
                 errors.append(f"{name}: incompatible fiscal trigger columns or filter")
     functions = (
         await session.execute(
