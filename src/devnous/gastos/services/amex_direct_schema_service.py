@@ -33,6 +33,12 @@ async def inspect_amex_direct_schema(
     """Admit exact source/recovery/sign evidence owners using catalogs only."""
     from ..models import Base
     from .amex_direct_schema_contract import (
+        CREDITOR_1218_COLUMNS,
+        CREDITOR_1218_FUNCTION_HASHES,
+        CREDITOR_1218_HELPERS,
+        CREDITOR_1218_KEYS,
+        CREDITOR_1218_TABLES,
+        CREDITOR_1218_TRIGGERS,
         EXPECTED_CHECKS,
         EXPECTED_EFFECTIVE_VIEW_HASH,
         EXPECTED_FUNCTION_HASHES,
@@ -53,6 +59,7 @@ async def inspect_amex_direct_schema(
         }
     )
     tables = {name: Base.metadata.tables[name] for name in names}
+    names = sorted(set(names) | CREDITOR_1218_TABLES)
     rows = (
         await session.execute(
             text(
@@ -70,6 +77,13 @@ async def inspect_amex_direct_schema(
         (name, column): (type_name, not_null)
         for name, column, type_name, not_null in rows
     }
+    creditor_enabled = any(name in CREDITOR_1218_TABLES for name, _ in found)
+    expected_triggers = EXPECTED_TRIGGERS | (
+        CREDITOR_1218_TRIGGERS if creditor_enabled else {}
+    )
+    expected_functions = EXPECTED_FUNCTION_HASHES | (
+        CREDITOR_1218_FUNCTION_HASHES if creditor_enabled else {}
+    )
     missing: dict[str, list[str]] = {}
     errors: list[str] = []
     dialect = postgresql.dialect()
@@ -87,6 +101,14 @@ async def inspect_amex_direct_schema(
                 errors.append(f"{name}.{column.name}: incompatible nullability")
         if absent:
             missing[name] = sorted(absent)
+    if creditor_enabled:
+        for name, columns in CREDITOR_1218_COLUMNS.items():
+            for column, kind in columns.items():
+                actual = found.get((name, column))
+                if actual is None:
+                    missing.setdefault(name, []).append(column)
+                elif _catalog_type(actual[0]) != _catalog_type(kind) or not actual[1]:
+                    errors.append(f"{name}.{column}: incompatible creditor column")
 
     rows = (
         await session.execute(
@@ -141,7 +163,10 @@ async def inspect_amex_direct_schema(
         elif kind == "c":
             installed_checks[(name, label)] = _catalog_check(definition)
     schema = (await session.execute(text("SELECT current_schema()"))).scalar_one()
-    for key in EXPECTED_KEYS:
+    expected_keys = set(EXPECTED_KEYS) | (
+        CREDITOR_1218_KEYS if creditor_enabled else set()
+    )
+    for key in expected_keys:
         expected = tuple(key)
         if expected[1] == "f":
             expected = (*expected, schema)
@@ -164,13 +189,13 @@ async def inspect_amex_direct_schema(
                 "AND NOT t.tgisinternal AND t.tgname=ANY(:names) "
                 "AND t.tgenabled IN ('O','A')"
             ),
-            {"names": sorted(EXPECTED_TRIGGERS)},
+            {"names": sorted(expected_triggers)},
         )
     ).all()
     installed_triggers = {row[0]: tuple(row[1:]) for row in triggers}
     missing_triggers = sorted(
         name
-        for name, shape in EXPECTED_TRIGGERS.items()
+        for name, shape in expected_triggers.items()
         if installed_triggers.get(name) != shape
     )
     functions = (
@@ -183,11 +208,11 @@ async def inspect_amex_direct_schema(
                 "AND p.pronargs=0 AND p.prorettype='trigger'::regtype "
                 "AND l.lanname='plpgsql'"
             ),
-            {"names": sorted(EXPECTED_FUNCTION_HASHES)},
+            {"names": sorted(expected_functions)},
         )
     ).all()
     installed_functions = {name: body for name, body in functions}
-    for name, digest in EXPECTED_FUNCTION_HASHES.items():
+    for name, digest in expected_functions.items():
         body = installed_functions.get(name)
         if body is None or hashlib.sha256(body.encode()).hexdigest() != digest:
             errors.append(f"{name}: incompatible owner guard body")
@@ -208,6 +233,28 @@ async def inspect_amex_direct_schema(
         body = installed_helpers.get(name)
         if body is None or hashlib.sha256(body.encode()).hexdigest() != digest:
             errors.append(f"{name}: incompatible owner helper body")
+    if creditor_enabled:
+        creditor_helpers = (
+            await session.execute(
+                text(
+                    "SELECT p.proname, oidvectortypes(p.proargtypes), p.prosrc "
+                    "FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace "
+                    "JOIN pg_language l ON l.oid=p.prolang "
+                    "WHERE n.nspname=current_schema() AND p.proname=ANY(:names) "
+                    "AND p.prorettype='void'::regtype AND l.lanname='plpgsql'"
+                ),
+                {"names": sorted(CREDITOR_1218_HELPERS)},
+            )
+        ).all()
+        shapes = {
+            (name, args.replace(schema + ".", "").replace(", ", " ")): hashlib.sha256(
+                body.encode()
+            ).hexdigest()
+            for name, args, body in creditor_helpers
+        }
+        for name, (args, body_hash) in CREDITOR_1218_HELPERS.items():
+            if shapes.get((name, args)) != body_hash:
+                errors.append(f"{name}: incompatible creditor helper body")
     indexes = (
         await session.execute(
             text(

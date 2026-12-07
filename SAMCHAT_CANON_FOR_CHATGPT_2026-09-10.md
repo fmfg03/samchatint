@@ -530,3 +530,17 @@ Diseño de piloto aislado Batiseñal con Chatty real: una persona realmente aute
 Aprobación humana expresa recibida el 2026-11-12: «arobada» sobre el ajuste y estos textos literales. Motivo: resolver preparación visual anterior a la admisión de documentos. Evidencia: `docs/roadmap/ctt-source-preparation-20261112.md`; recibo de aprobación ligado al SHA-256 `57b81061ac6b6419e354da19d2b77dde845c3881a953f16c18e7f732fe83dfd7`. Diseño aprobado; implementación, admisión operativa, despliegue y captura conservan sus recibos separados.
 
 El diseño de captura por lotes contempla una preparación visual privada del inventario original antes de agrupar expedientes. Esa etapa puede proponer límites y continuidad de cédulas; no crea equipos, personas, elegibilidad, facultades o consentimientos. Las páginas no resueltas permanecen visibles como excepciones. Los manifiestos y políticas resultantes requieren admisión independiente antes de calificar o capturar; el contraste visual previo no sustituye la muestra humana ni la autorización por bloque.
+
+### 2026-12-07 — AMEX Directo y Acreedores de Plataforma 1218
+
+Aprobación humana el 2026-12-07 del diff y el texto de canon. El cambio
+permite aplicar una sola vez un cargo de Sports pagado por cuenta de 1218. La guía de operación documenta el flujo y sus condiciones de activación.
+Las pruebas locales usaron PostgreSQL y Chromium con datos sintéticos.
+[Guía de operación](docs/operations/amex-direct-acreedores-1218.md)
+
+AMEX Directo puede enviar un cargo pendiente de Sports pagado por cuenta de
+Plataforma 1218 a revisión expresa en la entidad receptora. 1218 confirma el CFDI
+de su propio RFC y la obligación recíproca con respaldo de su COI. El corte de
+Sports conserva el cargo original y reconoce el saldo por cobrar contra el
+pasivo AMEX, con una sola aplicación económica. Cada empresa conserva su evidencia
+y su póliza.

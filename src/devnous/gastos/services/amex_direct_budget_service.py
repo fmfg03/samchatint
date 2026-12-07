@@ -926,20 +926,22 @@ async def list_budget_direct_movements(
     )
     from .expense_accounting_service import build_expense_accounting_preview
 
-    rows = list(
-        (
-            await session.execute(
-                select(AmexDirectItem)
-                .where(
-                    AmexDirectItem.edition_year == edition_year,
-                    AmexDirectItem.budget_concept_id.is_not(None),
-                    AmexDirectItem.accounting_status != "recognized",
-                )
-                .order_by(AmexDirectItem.id)
-            )
+    query = select(AmexDirectItem).where(
+        AmexDirectItem.edition_year == edition_year,
+        AmexDirectItem.budget_concept_id.is_not(None),
+        AmexDirectItem.accounting_status != "recognized",
+    )
+    if await session.scalar(
+        text("SELECT to_regclass('amex_direct_1218_handoffs') IS NOT NULL")
+    ):
+        from .amex_direct_creditor_1218_service import HANDOFFS
+
+        handed_off = select(HANDOFFS.c.direct_item_id).where(
+            HANDOFFS.c.direct_item_id == AmexDirectItem.id
         )
-        .scalars()
-        .all()
+        query = query.where(~handed_off.exists())
+    rows = list(
+        (await session.execute(query.order_by(AmexDirectItem.id))).scalars().all()
     )
     heads = await load_decision_heads(session, rows)
     from .amex_direct_account_treatment_service import (

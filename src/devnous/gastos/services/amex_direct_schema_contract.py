@@ -2757,3 +2757,146 @@ EXPECTED_EFFECTIVE_VIEW_HASH = (
     "f6c5af30e9993cd66e2c4e4fadb7bfc1c759a78cadbeeca9de95613b9fa460c5"
 )
 EXPECTED_EFFECTIVE_VIEW_DEFINITION = " SELECT d.id,\n    d.import_id,\n    d.import_item_id,\n        CASE\n            WHEN sr.id IS NOT NULL THEN sr.imported_expense_id\n            ELSE COALESCE(rr.imported_expense_id, d.imported_expense_id)\n        END AS imported_expense_id,\n        CASE\n            WHEN sr.id IS NOT NULL THEN sr.movement_kind\n            ELSE COALESCE(rr.movement_kind, d.movement_kind)\n        END AS movement_kind,\n        CASE\n            WHEN sr.id IS NOT NULL THEN sr.raw_signed_amount\n            ELSE COALESCE(rr.raw_signed_amount, d.raw_signed_amount)\n        END AS raw_signed_amount,\n    COALESCE(rr.raw_amount, d.raw_amount) AS raw_amount,\n    COALESCE(rr.amount_column, d.amount_column) AS amount_column,\n        CASE\n            WHEN sr.id IS NOT NULL THEN sr.profile\n            ELSE COALESCE(rr.profile, d.profile)\n        END AS profile,\n    d.profile_version,\n        CASE\n            WHEN sr.id IS NOT NULL THEN sr.effective_source_json\n            ELSE COALESCE(rr.effective_source_json, d.source_json)\n        END AS source_json,\n    d.context_id,\n    d.context_version,\n    d.source_version,\n    d.source_hash,\n    d.match_status,\n    d.match_reason,\n    d.match_proof,\n    d.cfdi_id,\n    d.status_receipt_id,\n    d.merchant_alias_id,\n    d.declared_uuid,\n    d.issuer_rfc,\n    d.tournament_id,\n    d.project_code,\n    d.edition_year,\n    d.budget_concept_id,\n    d.budget_line_id,\n    d.budget_version_id,\n    d.budget_assignment_id,\n    d.budget_status,\n    d.accounting_status,\n    d.credit_excluded,\n    d.updated_at,\n    rr.id AS recovery_id,\n    rr.revision_id AS recovery_revision_id,\n    rr.proof_hash AS recovery_proof_hash,\n    COALESCE(cr.period_start, h.period_start) AS period_start,\n    COALESCE(cr.period_end, h.period_end) AS period_end,\n    sr.revision_id AS sign_revision_id,\n    sr.id AS sign_row_id,\n    sr.proof_hash AS sign_proof_hash,\n    d.account_treatment_decision_id\n   FROM amex_direct_items d\n     JOIN amex_statement_imports h ON h.id = d.import_id\n     LEFT JOIN amex_direct_recovered_rows rr ON rr.direct_item_id = d.id\n     LEFT JOIN amex_direct_coverage_revisions cr ON cr.import_id = d.import_id\n     LEFT JOIN amex_direct_sign_rows sr ON sr.direct_item_id = d.id;"
+
+# Owner-installed supplier handoff: admitted alongside the legacy AMEX contract
+# only when both tables and the exact complementary guards exist.
+CREDITOR_1218_TABLES = frozenset(
+    {"amex_direct_1218_handoffs", "amex_direct_1218_decisions"}
+)
+CREDITOR_1218_COLUMNS = {
+    "amex_direct_1218_handoffs": {
+        "id": "uuid",
+        "direct_item_id": "uuid",
+        "import_id": "uuid",
+        "actor_id": "uuid",
+        "reason": "text",
+        "source_hash": "text",
+        "amount": "numeric(18,2)",
+        "created_at": "timestamp with time zone",
+    },
+    "amex_direct_1218_decisions": {
+        "id": "uuid",
+        "handoff_id": "uuid",
+        "cfdi_id": "uuid",
+        "fiscal_uuid": "text",
+        "actor_id": "uuid",
+        "reason": "text",
+        "sports_receivable_account_id": "uuid",
+        "p1218_payable_account_id": "uuid",
+        "proof": "jsonb",
+        "created_at": "timestamp with time zone",
+    },
+}
+CREDITOR_1218_KEYS = {
+    ("amex_direct_1218_handoffs", "p", ("id",)),
+    ("amex_direct_1218_handoffs", "u", ("direct_item_id",)),
+    ("amex_direct_1218_decisions", "p", ("id",)),
+    ("amex_direct_1218_decisions", "u", ("handoff_id",)),
+    ("amex_direct_1218_decisions", "u", ("cfdi_id",)),
+    ("amex_direct_1218_decisions", "u", ("fiscal_uuid",)),
+    *{
+        (table, "f", (field,), target, ("id",), "a")
+        for table, field, target in (
+            ("amex_direct_1218_handoffs", "direct_item_id", "amex_direct_items"),
+            ("amex_direct_1218_handoffs", "import_id", "amex_statement_imports"),
+            ("amex_direct_1218_handoffs", "actor_id", "empleados"),
+            ("amex_direct_1218_decisions", "handoff_id", "amex_direct_1218_handoffs"),
+            ("amex_direct_1218_decisions", "cfdi_id", "cfdi_reports"),
+            ("amex_direct_1218_decisions", "actor_id", "empleados"),
+            (
+                "amex_direct_1218_decisions",
+                "sports_receivable_account_id",
+                "cuentas_contables",
+            ),
+            (
+                "amex_direct_1218_decisions",
+                "p1218_payable_account_id",
+                "cuentas_contables",
+            ),
+        )
+    },
+}
+CREDITOR_1218_TRIGGERS = {
+    f"ad_1218_{name}": (table, function, kind, False, False)
+    for name, table, function, kind in (
+        (
+            "completion",
+            "amex_direct_completion_receipts",
+            "amex_direct_1218_projection_guard",
+            7,
+        ),
+        (
+            "decision_immutable",
+            "amex_direct_1218_decisions",
+            "amex_direct_immutable",
+            58,
+        ),
+        (
+            "decision_insert",
+            "amex_direct_1218_decisions",
+            "amex_direct_1218_decision_guard",
+            7,
+        ),
+        ("handoff_immutable", "amex_direct_1218_handoffs", "amex_direct_immutable", 58),
+        (
+            "handoff_insert",
+            "amex_direct_1218_handoffs",
+            "amex_direct_1218_handoff_guard",
+            7,
+        ),
+        (
+            "item_projection",
+            "amex_direct_items",
+            "amex_direct_1218_projection_guard",
+            19,
+        ),
+        (
+            "recovery",
+            "amex_direct_coverage_revisions",
+            "amex_direct_1218_projection_guard",
+            7,
+        ),
+        ("sign", "amex_direct_sign_revisions", "amex_direct_1218_projection_guard", 7),
+        (
+            "source_selection",
+            "amex_direct_events",
+            "amex_direct_1218_projection_guard",
+            7,
+        ),
+        (
+            "state_projection",
+            "amex_statement_direct_state",
+            "amex_direct_1218_projection_guard",
+            19,
+        ),
+    )
+}
+CREDITOR_1218_FUNCTION_HASHES = {
+    "amex_direct_check_cut": "31070f3aba3d60bd048b0a4ca947f934ed170881c4ef2468e05a9b15108fa335",
+    "amex_direct_cut_item_guard": "211ddd1c4777a03e76698d5634095e505a89b34604a70b9d786f2a81cd3f4f1a",
+    "amex_direct_1218_decision_guard": "17630c6b52b0bbc511898db87f57bcff04ef70cc42bef8cefe9bae00ce221537",
+    "amex_direct_1218_handoff_guard": "9b39c9a736982e99bdc010b416c4b8e03682cfaa7735e679fef7cb02bad41adb",
+    "amex_direct_1218_projection_guard": "65b91c4c430166d3abe23be9fb2cf2987c4275c1e7c75bbd6a4d606dfdc97c4c",
+}
+CREDITOR_1218_HELPERS = {
+    "amex_direct_1218_assert_fiscal": (
+        "amex_direct_1218_handoffs amex_direct_1218_decisions",
+        "33f76a99d5ac12fccb54f6bb8de58f8060006158602758ed7800ebd3edf473e3",
+    ),
+    "amex_direct_1218_assert_source": (
+        "amex_direct_1218_handoffs",
+        "a436511b2d23e3ea3f7c7af453aba9b1987e0c2cbde6b4d010c00cf4d95cc956",
+    ),
+    "amex_direct_1218_check_cut": (
+        "uuid",
+        "133a90222242f2e3602f02e5346bfb341f70c2c75eda25ee1207229a5e3c069e",
+    ),
+    "amex_direct_1218_check_membership": (
+        "amex_direct_cut_items",
+        "f9d715d1b9db7a6e6342922b70d8ac5769ebf77b640b806c9511c88280a3aafe",
+    ),
+    "amex_direct_1218_require_open": (
+        "uuid uuid",
+        "a18fb71c558870b8b79552aedc34e5e898110fc0d81bc4868628e9373b18641a",
+    ),
+}

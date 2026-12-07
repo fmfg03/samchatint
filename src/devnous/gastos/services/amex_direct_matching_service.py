@@ -78,14 +78,26 @@ def cfdi_identity(cfdi: Any) -> dict[str, Any]:
 async def current_status_receipt(
     session: Any, cfdi: Any, *, now: datetime | None = None
 ) -> Any:
-    identity = cfdi_identity(cfdi)
+    return await status_receipt_for_identity(
+        session, cfdi.id, cfdi_identity(cfdi), now=now
+    )
+
+
+async def status_receipt_for_identity(
+    session: Any,
+    cfdi_id: UUID,
+    identity: dict[str, Any],
+    *,
+    now: datetime | None = None,
+) -> Any:
+    """Return the fresh SAT observation for an already verified XML identity."""
     current = now or datetime.now(timezone.utc)
     receipts = list(
         (
             await session.execute(
                 select(AmexCFDIStatusReceipt)
                 .where(
-                    AmexCFDIStatusReceipt.cfdi_id == cfdi.id,
+                    AmexCFDIStatusReceipt.cfdi_id == cfdi_id,
                     AmexCFDIStatusReceipt.request_hash == digest(identity),
                 )
                 .order_by(

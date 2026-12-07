@@ -22,7 +22,7 @@ canon edits silently.
 
 | Protected source path | SHA-256 at Line 0 baseline |
 | --- | --- |
-| `SAMCHAT_CANON_FOR_CHATGPT_2026-09-10.md` | `b14c7b7d1bd510a344b7cbab14ef3daa896dd83652a3114f0bf69d773bdd1fe7` |
+| `SAMCHAT_CANON_FOR_CHATGPT_2026-09-10.md` | `6cd0e4a2af2058884a8ad804b74ec8dc68e9f7d6f5b23b7c1579ab536c048ff3` |
 | `SAMCHAT_CODEBASE_SWEEP_REPORT_2026-09-10.md` | `7bfe4b137b80cbd10e8ec654bacbdd43f06cf7f84c5ab1ce7321fc64ff2cba12` |
 | `SAMCHAT_ENGINEERING_CANON_FOR_CHATGPT_2026-09-10.md` | `bef6057735a6eb35723d307e807b3298a36169795581fd1aec8e10d1efe747b5` |
 
