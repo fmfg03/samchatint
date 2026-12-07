@@ -110,6 +110,7 @@ async def test_send_binds_full_source_versions_and_blocks_post_without_csrf(prep
 @pytest.mark.asyncio
 async def test_1218_inbox_reviewer_never_needs_sports_scope(prepared, monkeypatch):
     w = prepared
+    monkeypatch.setenv(w.policy.POLICY_ENV, "synthetic policy")
     path = w.routes.CREDITOR_1218_INBOX
     assert access_control_service.path_to_tool(path).key == "amex_direct"
     assert dependencies._uses_route_owned_authorization(path)
@@ -263,3 +264,51 @@ async def test_refresh_requires_confirmation_and_reuses_the_saved_uuid(
         factory, actor_id=w.actor.id, item_id=w.item.id, fiscal_uuid=fiscal_uuid
     )
     w.policy.review.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_stale_1218_confirmation_preserves_the_pending_charge(prepared):
+    """The receiving review must start again after a stale preview."""
+    from devnous.gastos.services.amex_direct_common import DirectConflict
+
+    w = prepared
+    base = f"{w.routes.CREDITOR_1218_INBOX}/{w.item.id}"
+    preview_url = f"{base}/previsualizar"
+    confirm_url = f"{base}/confirmar"
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=w.app), base_url="http://test"
+    ) as client:
+        detail = await client.get(base)
+        fields = _form_values(detail, f'//form[@action="{preview_url}"]')
+        data = {
+            **fields,
+            "fiscal_uuid": w.preview_creditor["fiscal_uuid"],
+            "accounting_date": "2026-09-10",
+            "reason": "Verificación de póliza previa",
+            "mode": "supplier_payable",
+        }
+        missing_evidence = await client.post(preview_url, data=data)
+        assert missing_evidence.status_code == 422
+        w.policy.review.assert_not_awaited()
+
+        data["coi_reference"] = str(uuid4())
+        w.preview_creditor["coi_reference"] = data["coi_reference"]
+        preview = await client.post(preview_url, data=data)
+        assert preview.status_code == 200
+        assert data["coi_reference"] in preview.text
+
+        confirmation = _form_values(preview, f'//form[@action="{confirm_url}"]')
+        unset = await client.post(confirm_url, data=confirmation)
+        assert unset.status_code == 422
+        assert w.policy.review.await_count == 1
+
+        w.policy.review.side_effect = DirectConflict("creditor_1218_preview_changed")
+        stale = await client.post(
+            confirm_url, data={**confirmation, "confirmed": "true"}
+        )
+        assert stale.status_code == 409
+        assert preview_url in stale.text
+        assert data["fiscal_uuid"].upper() in stale.text
+        assert "Pendiente de revisión" in stale.text
+    w.session.commit.assert_not_awaited()
+    assert w.session.rollback.await_count == 2

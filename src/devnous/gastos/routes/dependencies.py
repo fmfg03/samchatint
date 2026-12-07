@@ -20,7 +20,6 @@ from ..services.access_control_service import (
     is_amex_direct_path,
     visible_tools_for,
 )
-from ..services.amex_expense_service import FINANCE_AMEX_ROLES
 from ..services.payment_run_service import can_access_payment_run
 
 logger = logging.getLogger(__name__)
@@ -320,17 +319,20 @@ async def get_current_empleado(
         empleado.payment_history_visible = False
 
     empleado.creditor_1218_visible = False
-    if _normalize_role(empleado.rol) in FINANCE_AMEX_ROLES:
-        from ..services.amex_direct_creditor_1218_service import can_review
+    try:
+        if os.environ.get("AMEX_DIRECT_CREDITOR_1218_CONFIG"):
+            from ..services.amex_direct_creditor_1218_service import can_review
+            from ..services.amex_expense_service import FINANCE_AMEX_ROLES
 
-        try:
-            empleado.creditor_1218_visible = can_review(empleado_id) and (
-                await can_defer_path_authorization_to_route_guard(
+            empleado.creditor_1218_visible = (
+                _normalize_role(empleado.rol) in FINANCE_AMEX_ROLES
+                and can_review(empleado_id)
+                and await can_defer_path_authorization_to_route_guard(
                     session, empleado, CREDITOR_1218_INBOX_PATH, "GET"
                 )
             )
-        except Exception:
-            logger.debug("Could not verify visibility for the 1218 AMEX inbox")
+    except Exception:
+        logger.debug("Could not verify visibility for the 1218 AMEX inbox")
 
     return empleado
 
