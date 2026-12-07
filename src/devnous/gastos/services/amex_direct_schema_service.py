@@ -34,6 +34,7 @@ async def inspect_amex_direct_schema(
     from ..models import Base
     from .amex_direct_schema_contract import (
         CREDITOR_1218_COLUMNS,
+        CREDITOR_1218_FISCAL_TRIGGER_COLUMNS,
         CREDITOR_1218_FUNCTION_HASHES,
         CREDITOR_1218_HELPERS,
         CREDITOR_1218_KEYS,
@@ -180,7 +181,10 @@ async def inspect_amex_direct_schema(
         await session.execute(
             text(
                 "SELECT t.tgname,c.relname,p.proname,t.tgtype::integer, "
-                "t.tgdeferrable,t.tginitdeferred FROM pg_trigger t "
+                "t.tgdeferrable,t.tginitdeferred, "
+                "ARRAY(SELECT a.attname::text FROM pg_attribute a WHERE a.attrelid=c.oid "
+                "AND a.attnum=ANY(t.tgattr::smallint[]) ORDER BY a.attname), "
+                "t.tgqual IS NULL FROM pg_trigger t "
                 "JOIN pg_class c ON c.oid=t.tgrelid "
                 "JOIN pg_namespace n ON n.oid=c.relnamespace "
                 "JOIN pg_proc p ON p.oid=t.tgfoid "
@@ -192,12 +196,17 @@ async def inspect_amex_direct_schema(
             {"names": sorted(expected_triggers)},
         )
     ).all()
-    installed_triggers = {row[0]: tuple(row[1:]) for row in triggers}
+    installed_triggers = {row[0]: tuple(row[1:6]) for row in triggers}
     missing_triggers = sorted(
         name
         for name, shape in expected_triggers.items()
         if installed_triggers.get(name) != shape
     )
+    if creditor_enabled:
+        fiscal_shapes = {row[0]: (tuple(row[6]), row[7]) for row in triggers}
+        for name, columns in CREDITOR_1218_FISCAL_TRIGGER_COLUMNS.items():
+            if fiscal_shapes.get(name) != (columns, True):
+                errors.append(f"{name}: incompatible fiscal trigger columns or filter")
     functions = (
         await session.execute(
             text(
@@ -241,7 +250,8 @@ async def inspect_amex_direct_schema(
                     "FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace "
                     "JOIN pg_language l ON l.oid=p.prolang "
                     "WHERE n.nspname=current_schema() AND p.proname=ANY(:names) "
-                    "AND p.prorettype='void'::regtype AND l.lanname='plpgsql'"
+                    "AND p.prorettype IN ('void'::regtype, 'text'::regtype) "
+                    "AND l.lanname IN ('plpgsql', 'sql')"
                 ),
                 {"names": sorted(CREDITOR_1218_HELPERS)},
             )

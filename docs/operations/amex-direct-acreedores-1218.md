@@ -13,6 +13,10 @@ El resultado depende de la evidencia contable disponible en 1218.
 | Póliza del proveedor registrada en COI y saldo identificado | Póliza de reclasificación de Proveedores a Acreedores–Sports por el importe pagado. |
 | Póliza de Acreedores–Sports registrada | Vínculo a la póliza existente. |
 
+Al confirmar una póliza de gasto nueva, 1218 reserva el importe completo del
+CFDI. Desde ese momento el comprobante queda fuera de otra captura de gasto o
+solicitud, incluso si se marca como compartido.
+
 En las dos últimas rutas, Finanzas debe identificar la póliza por su UUID interno.
 La importación COI debe pertenecer a la lista verificada de 1218 y la póliza debe
 coincidir con el CFDI y con el abono exacto a la cuenta aplicable. La revisión de

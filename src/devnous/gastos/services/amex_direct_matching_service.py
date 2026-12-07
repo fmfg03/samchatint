@@ -701,9 +701,8 @@ async def link_direct_cfdi_manual(
     expense = (await load_expenses(session, [cast(UUID, source.imported_expense_id)]))[
         0
     ]
-    cfdi = await session.get(
-        CFDIReport, cfdi_id, populate_existing=True, with_for_update=True
-    )
+    # _link revalidates the evidence after locking the fiscal identity and row.
+    cfdi = await session.get(CFDIReport, cfdi_id, populate_existing=True)
     if cfdi is None:
         return DirectResult("pending", "cfdi_missing")
     cfdi_identity(cfdi)

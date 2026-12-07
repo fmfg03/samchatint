@@ -2837,6 +2837,8 @@ CREDITOR_1218_TRIGGERS = {
             "amex_direct_1218_decision_guard",
             7,
         ),
+        ("document_fiscal_owner", "documentos", "amex_direct_1218_fiscal_owner_guard", 23),
+        ("expense_fiscal_owner", "expense_reports", "amex_direct_1218_fiscal_owner_guard", 23),
         ("handoff_immutable", "amex_direct_1218_handoffs", "amex_direct_immutable", 58),
         (
             "handoff_insert",
@@ -2850,6 +2852,7 @@ CREDITOR_1218_TRIGGERS = {
             "amex_direct_1218_projection_guard",
             19,
         ),
+        ("item_fiscal_owner", "amex_direct_items", "amex_direct_1218_fiscal_owner_guard", 23),
         (
             "recovery",
             "amex_direct_coverage_revisions",
@@ -2872,16 +2875,23 @@ CREDITOR_1218_TRIGGERS = {
     )
 }
 CREDITOR_1218_FUNCTION_HASHES = {
+    "amex_direct_1218_fiscal_owner_guard": "04e9dff78d6b80cf5038c4b4f6b49ffa74c75f1b6bb773ccded13f48f79826cb",
     "amex_direct_check_cut": "31070f3aba3d60bd048b0a4ca947f934ed170881c4ef2468e05a9b15108fa335",
     "amex_direct_cut_item_guard": "211ddd1c4777a03e76698d5634095e505a89b34604a70b9d786f2a81cd3f4f1a",
-    "amex_direct_1218_decision_guard": "17630c6b52b0bbc511898db87f57bcff04ef70cc42bef8cefe9bae00ce221537",
+    "amex_direct_1218_decision_guard": "115427db925951cca055bbe922c76fc04d18aa8afc421748497249867f3d7dc4",
     "amex_direct_1218_handoff_guard": "9b39c9a736982e99bdc010b416c4b8e03682cfaa7735e679fef7cb02bad41adb",
     "amex_direct_1218_projection_guard": "65b91c4c430166d3abe23be9fb2cf2987c4275c1e7c75bbd6a4d606dfdc97c4c",
 }
+CREDITOR_1218_FISCAL_TRIGGER_COLUMNS = {
+    "ad_1218_document_fiscal_owner": ("cfdi_report_id", "cfdi_uuid_manual", "estado"),
+    "ad_1218_expense_fiscal_owner": ("cfdi_report_id", "cfdi_uuid_manual", "estado_gasto"),
+    "ad_1218_item_fiscal_owner": ("cfdi_id", "declared_uuid"),
+}
 CREDITOR_1218_HELPERS = {
+    "amex_direct_1218_canonical_uuid": ("text", "fff2c8fe01f286017555d8f89ccd0032400e4ee21f25f257954ab4c392cff422"),
     "amex_direct_1218_assert_fiscal": (
         "amex_direct_1218_handoffs amex_direct_1218_decisions",
-        "33f76a99d5ac12fccb54f6bb8de58f8060006158602758ed7800ebd3edf473e3",
+        "07058ec9e9a4d9e9c611ac1c54ef6d3c3599b01a06dead3ad799335f310541f1",
     ),
     "amex_direct_1218_assert_source": (
         "amex_direct_1218_handoffs",

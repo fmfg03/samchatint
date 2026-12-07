@@ -4,6 +4,7 @@ import asyncio
 import importlib.util
 import io
 import json
+from contextlib import asynccontextmanager
 from datetime import date, datetime
 from decimal import Decimal
 from pathlib import Path
@@ -12,12 +13,23 @@ from uuid import uuid4
 import asyncpg
 import pytest
 from openpyxl import load_workbook
+from sqlalchemy import text
 
 from devnous.gastos import models
 from devnous.gastos.services import amex_direct_accounting_service as accounting
 from devnous.gastos.services import amex_direct_creditor_1218_service as service
 from devnous.gastos.services.amex_direct_common import DirectAccessError, DirectConflict
-from devnous.gastos.services.cfdi_ingestion_service import ingest_cfdi_xml
+from devnous.gastos.services.amex_direct_schema_service import (
+    inspect_amex_direct_schema,
+)
+from devnous.gastos.services.cfdi_expense_link_service import (
+    link_expense_to_cfdi_if_manual_uuid_set,
+)
+from devnous.gastos.services.cfdi_ingestion_service import (
+    CFDIDuplicateLinkError,
+    find_blocking_cfdi_usage,
+    ingest_cfdi_xml,
+)
 
 _SPEC = importlib.util.spec_from_file_location(
     "creditor_1218_direct_fixture",
@@ -140,6 +152,211 @@ async def existing_coi(pg, cfdi, run, account, expense):
                 )
             )
     return str(journal.id)
+
+
+async def unposted_case(pg):
+    view, reviewer, cfdi, _, _ = await configure(
+        pg, rows="2026-10-02,CONSUMO 1218,-116.00\n2026-10-03,OTRO,-116.00\n"
+    )
+    item_id = await hand_off(pg, view)
+    competitor = next(item for item in view.items if item.id != item_id)
+    params = dict(
+        actor_id=reviewer.id,
+        item_id=item_id,
+        fiscal_uuid=cfdi.cfdi_uuid,
+        accounting_date=date(2026, 10, 31),
+        reason="Origen y aplicación cotejados",
+        mode="unposted",
+    )
+    return cfdi, competitor.imported_expense_id, params
+
+
+async def unposted_confirmation(pg, params, *, status_factory=None):
+    await service.consult_status(
+        status_factory or pg.factory,
+        actor_id=params["actor_id"],
+        item_id=params["item_id"],
+        fiscal_uuid=params["fiscal_uuid"],
+        status_service=fixtures.owner.ObservedSAT(),
+    )
+    async with pg.factory() as session:
+        proposal = await service.review(session, **params)
+    return dict(params, confirm_key=proposal["confirm_key"])
+
+
+@pytest.mark.asyncio
+async def test_partial_guard_is_rejected_and_empty_schema_can_be_reversed(direct_pg):
+    pg = direct_pg
+    await configure(pg)
+    await pg.conn.execute("""
+        DROP TRIGGER ad_1218_expense_fiscal_owner ON expense_reports;
+        CREATE TRIGGER ad_1218_expense_fiscal_owner
+        BEFORE INSERT OR UPDATE OF cfdi_report_id ON expense_reports
+        FOR EACH ROW EXECUTE FUNCTION amex_direct_1218_fiscal_owner_guard();
+    """)
+    async with pg.factory() as session:
+        admission = await inspect_amex_direct_schema(session)
+    assert not admission["ready"]
+    assert (
+        "ad_1218_expense_fiscal_owner: incompatible fiscal trigger columns or filter"
+        in admission["schema_errors"]
+    )
+    await pg.conn.execute(ROLLBACK.read_text())
+    async with pg.factory() as session:
+        assert (await inspect_amex_direct_schema(session))["ready"]
+    assert (
+        await pg.conn.fetchval("SELECT to_regclass('amex_direct_1218_decisions')")
+        is None
+    )
+
+
+@pytest.mark.asyncio
+async def test_runtime_role_confirms_with_read_and_append_grants(direct_pg):
+    pg = direct_pg
+    if not await pg.conn.fetchval(
+        "SELECT rolsuper FROM pg_roles WHERE rolname = current_user"
+    ):
+        pytest.skip("The runtime-role test needs a disposable role owner")
+    _, _, params = await unposted_case(pg)
+    role = "amex_1218_runtime_" + uuid4().hex
+    schema = await pg.conn.fetchval("SELECT current_schema()")
+
+    class RuntimeFactory:
+        @asynccontextmanager
+        async def begin(self):
+            async with pg.factory.begin() as session:
+                await session.execute(text(f'SET LOCAL ROLE "{role}"'))
+                yield session
+
+    await pg.conn.execute(f'CREATE ROLE "{role}"')
+    try:
+        await pg.conn.execute(f"""
+            GRANT USAGE ON SCHEMA "{schema}" TO "{role}";
+            GRANT SELECT, INSERT, UPDATE ON ALL TABLES IN SCHEMA "{schema}" TO "{role}";
+            REVOKE UPDATE ON amex_direct_1218_handoffs, amex_direct_1218_decisions FROM "{role}";
+        """)
+        runtime = RuntimeFactory()
+        params = await unposted_confirmation(pg, params, status_factory=runtime)
+        async with runtime.begin() as session:
+            assert not await session.scalar(
+                text("SELECT has_table_privilege('amex_direct_1218_handoffs','UPDATE')")
+            )
+            assert (await service.review(session, **params))["decision_id"]
+    finally:
+        await pg.conn.execute(f'DROP OWNED BY "{role}"; DROP ROLE "{role}"')
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("first", ["creditor", "ordinary"])
+async def test_1218_and_ordinary_expense_cannot_both_claim_invoice(direct_pg, first):
+    pg = direct_pg
+    cfdi, expense_id, params = await unposted_case(pg)
+    params = await unposted_confirmation(pg, params)
+    manual = "{" + cfdi.cfdi_uuid.lower().replace("-", "") + "}"
+    update = "UPDATE expense_reports SET cfdi_uuid_manual=$1 WHERE id=$2"
+    rival_pid = asyncio.get_running_loop().create_future()
+
+    async def confirm():
+        async with pg.factory.begin() as session:
+            rival_pid.set_result(await session.scalar(text("SELECT pg_backend_pid()")))
+            return await service.review(session, **params)
+
+    async def update_expense():
+        rival_pid.set_result(await pg.conn.fetchval("SELECT pg_backend_pid()"))
+        await pg.conn.execute(update, manual, expense_id)
+
+    async def wait_on_owner(blockers):
+        pid = await rival_pid
+        for _ in range(100):
+            if await blockers(pid):
+                return
+            await asyncio.sleep(0.02)
+        pytest.fail("The competing write never waited on the first transaction")
+
+    if first == "creditor":
+        async with pg.factory.begin() as session:
+            assert (await service.review(session, **params))["decision_id"]
+            rival = asyncio.create_task(update_expense())
+            await wait_on_owner(
+                lambda pid: session.scalar(
+                    text("SELECT pg_blocking_pids(:pid)"), {"pid": pid}
+                )
+            )
+        with pytest.raises(
+            asyncpg.CheckViolationError, match="reserved in Acreedores 1218"
+        ):
+            await asyncio.wait_for(rival, 5)
+        async with pg.factory.begin() as session:
+            usage = await find_blocking_cfdi_usage(session, cfdi.id)
+            assert "Acreedores de 1218" in usage.message()
+            expense = await session.get(models.ExpenseReport, expense_id)
+            with pytest.raises(CFDIDuplicateLinkError, match="Acreedores de 1218"):
+                async with session.begin_nested():
+                    expense.cfdi_uuid_manual = cfdi.cfdi_uuid
+                    await link_expense_to_cfdi_if_manual_uuid_set(
+                        session, expense, require_unique=True, allow_shared=True
+                    )
+            cancelled = models.Documento(
+                empleado_id=pg.actor.id,
+                tipo="SOLICITUD",
+                estado="cancelado",
+                numero_referencia="1218-SYNTHETIC",
+                cfdi_report_id=cfdi.id,
+            )
+            session.add(cancelled)
+        await pg.conn.execute(
+            "UPDATE documentos SET referencia_pago='legacy edit' WHERE id=$1",
+            cancelled.id,
+        )
+        with pytest.raises(
+            asyncpg.CheckViolationError, match="reserved in Acreedores 1218"
+        ):
+            await pg.conn.execute(
+                "UPDATE documentos SET estado='borrador' WHERE id=$1", cancelled.id
+            )
+    else:
+        async with pg.conn.transaction():
+            await pg.conn.execute(update, manual, expense_id)
+            rival = asyncio.create_task(confirm())
+            await wait_on_owner(
+                lambda pid: pg.conn.fetchval("SELECT pg_blocking_pids($1)", pid)
+            )
+        with pytest.raises(DirectConflict, match="creditor_1218_existing_coi_required"):
+            await asyncio.wait_for(rival, 5)
+        assert (
+            await pg.conn.fetchval("SELECT count(*) FROM amex_direct_1218_decisions")
+            == 0
+        )
+
+
+@pytest.mark.asyncio
+async def test_existing_late_evidence_reserves_invoice_without_a_fiscal_link(direct_pg):
+    pg = direct_pg
+    cfdi, _, params = await unposted_case(pg)
+    params = await unposted_confirmation(pg, params)
+    async with pg.factory.begin() as session:
+        documento = models.Documento(
+            id=uuid4(),
+            empleado_id=pg.actor.id,
+            tipo="SOLICITUD",
+            estado="pagado",
+            numero_referencia="1218-SYNTHETIC-EVIDENCE",
+        )
+        session.add_all(
+            [
+                documento,
+                models.Aprobacion(
+                    tipo_entidad="documento",
+                    entidad_id=documento.id,
+                    aprobador_id=pg.actor.id,
+                    accion="adjuntar_factura",
+                    comentario=cfdi.cfdi_uuid,
+                ),
+            ]
+        )
+    async with pg.factory.begin() as session:
+        with pytest.raises(DirectConflict, match="creditor_1218_existing_coi_required"):
+            await service.review(session, **params)
 
 
 @pytest.mark.asyncio

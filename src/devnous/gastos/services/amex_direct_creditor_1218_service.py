@@ -26,6 +26,7 @@ from ..models import (
     AmexStatementImport,
     CFDIReport,
     CuentaContable,
+    Documento,
     ExpenseReport,
 )
 from .amex_accounting_posting_service import _credit_line, _debit_line
@@ -59,7 +60,7 @@ from .amex_direct_status_service import (
     _observed_request_matches,
 )
 from .amex_recognition_service import lock_recognition
-from .cfdi_ingestion_service import lock_cfdi_identity
+from .cfdi_ingestion_service import find_blocking_cfdi_evidence, lock_cfdi_identity
 from .cfdi_parser import parse_cfdi_xml
 from .coi_poliza_exporter import ExpenseCFDI, generate_coi_poliza_xlsx
 
@@ -489,13 +490,7 @@ async def _invoice(
     return cfdi, identity
 
 
-async def _load_one(session: Any, item_id: UUID, *, lock: bool = False) -> Handoff:
-    if lock:
-        await session.execute(
-            select(HANDOFFS.c.id)
-            .where(HANDOFFS.c.direct_item_id == item_id)
-            .with_for_update()
-        )
+async def _load_one(session: Any, item_id: UUID) -> Handoff:
     row = (
         await session.execute(_records().where(HANDOFFS.c.direct_item_id == item_id))
     ).one_or_none()
@@ -546,7 +541,14 @@ async def consult_status(
         raise DirectConflict("creditor_1218_sat_status_required")
     async with factory.begin() as session:
         policy = await _review_policy(session, actor_id, "vigencia")
-        handoff = await _load_one(session, item_id, lock=True)
+        handoff = await _load_one(session, item_id)
+        # Confirmation uses the same statement lock. Refresh after waiting for it.
+        await session.execute(
+            select(AmexStatementImport.id)
+            .where(AmexStatementImport.id == handoff.import_id)
+            .with_for_update()
+        )
+        handoff = await _load_one(session, item_id)
         cfdi, checked = await _invoice(
             session,
             policy=policy,
@@ -675,15 +677,26 @@ async def _coi_plan(
             select(AccountingPoliza.id).where(matches).limit(1)
         ):
             raise DirectConflict("creditor_1218_existing_coi_required")
-        if await session.scalar(
-            select(ExpenseReport.id)
-            .where(
-                ExpenseReport.cfdi_report_id == cfdi.id,
-                ExpenseReport.estado_gasto == "activo",
-            )
-            .limit(1)
-        ):
+        fiscal = identity["uuid"]
+        if await find_blocking_cfdi_evidence(session, fiscal):
             raise DirectConflict("creditor_1218_existing_coi_required")
+        for owner, active in (
+            (ExpenseReport, ExpenseReport.estado_gasto == "activo"),
+            (Documento, Documento.estado.not_in(("cancelado", "rechazado"))),
+        ):
+            if await session.scalar(
+                select(owner.id)
+                .where(
+                    active,
+                    or_(
+                        owner.cfdi_report_id == cfdi.id,
+                        func.amex_direct_1218_canonical_uuid(owner.cfdi_uuid_manual)
+                        == fiscal,
+                    ),
+                )
+                .limit(1)
+            ):
+                raise DirectConflict("creditor_1218_existing_coi_required")
         return await _invoice_lines(session, cfdi, policy, payable, locked=locked), None
     try:
         journal_id = UUID(coi_reference)
@@ -786,7 +799,9 @@ async def review(
             .with_for_update()
         )
         await lock_recognition(session)
-        handoff = await _load_one(session, item_id, lock=True)
+        # The statement and recognition locks serialize confirmation. The
+        # handoff is append-only and the runtime cannot lock it FOR UPDATE.
+        handoff = await _load_one(session, item_id)
         if not handoff.decision:
             await require_unfrozen(session, handoff.import_id)
     reason = _reason(reason)

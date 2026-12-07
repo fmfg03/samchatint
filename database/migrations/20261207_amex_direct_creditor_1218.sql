@@ -150,6 +150,12 @@ CREATE TRIGGER ad_1218_handoff_insert
 BEFORE INSERT ON amex_direct_1218_handoffs
 FOR EACH ROW EXECUTE FUNCTION amex_direct_1218_handoff_guard();
 
+CREATE FUNCTION amex_direct_1218_canonical_uuid(fiscal text)
+RETURNS text LANGUAGE sql IMMUTABLE STRICT AS $$
+    SELECT CASE WHEN compact ~ '^[0-9A-Fa-f]{32}$' THEN upper(compact::uuid::text) END
+    FROM (SELECT translate(regexp_replace(btrim(fiscal), '^urn:uuid:', ''), '{}-', '') AS compact) normalized
+$$;
+
 CREATE FUNCTION amex_direct_1218_assert_fiscal(
     handoff amex_direct_1218_handoffs, decision amex_direct_1218_decisions
 ) RETURNS void LANGUAGE plpgsql AS $$
@@ -230,13 +236,24 @@ BEGIN
        OR (mode = 'unposted') IS DISTINCT FROM (decision.proof->>'coi_poliza_id' IS NULL)
        OR EXISTS (
            SELECT 1 FROM amex_direct_items i
-           WHERE i.cfdi_id = invoice.id OR upper(i.declared_uuid) = decision.fiscal_uuid
+           WHERE i.cfdi_id = invoice.id
+              OR amex_direct_1218_canonical_uuid(i.declared_uuid) = decision.fiscal_uuid
        )
        OR (mode = 'unposted' AND (
            EXISTS (SELECT 1 FROM accounting_polizas p
                    WHERE p.cfdi_report_id = invoice.id OR upper(p.cfdi_uuid) = decision.fiscal_uuid)
            OR EXISTS (SELECT 1 FROM expense_reports e
-                      WHERE e.cfdi_report_id = invoice.id AND e.estado_gasto = 'activo')
+                      WHERE e.estado_gasto = 'activo' AND (e.cfdi_report_id = invoice.id
+                         OR amex_direct_1218_canonical_uuid(e.cfdi_uuid_manual) = decision.fiscal_uuid))
+           OR EXISTS (SELECT 1 FROM documentos d
+                      WHERE d.estado NOT IN ('cancelado', 'rechazado') AND (d.cfdi_report_id = invoice.id
+                         OR amex_direct_1218_canonical_uuid(d.cfdi_uuid_manual) = decision.fiscal_uuid))
+           OR EXISTS (SELECT 1 FROM aprobaciones a JOIN documentos d ON d.id = a.entidad_id
+                      WHERE a.tipo_entidad = 'documento' AND a.accion = 'adjuntar_factura'
+                        AND a.comentario = decision.fiscal_uuid AND d.estado IN (
+                            'control_presupuestal', 'enviado', 'aprobado', 'en_proceso_pago',
+                            'pagado', 'cerrado', 'reembolsado', 'aplicado', 'liquidado'
+                        ))
        ))
        OR (mode <> 'unposted' AND (
            original_line.id IS NULL OR original_line.cuenta_contable_id IS NULL
@@ -308,6 +325,7 @@ DECLARE
 BEGIN
     SELECT * INTO STRICT handoff FROM amex_direct_1218_handoffs WHERE id = NEW.handoff_id;
     PERFORM amex_direct_1218_require_open(handoff.direct_item_id, handoff.import_id);
+    PERFORM pg_advisory_xact_lock(hashtext('cfdi-evidence:' || NEW.fiscal_uuid));
     IF NEW.created_at < handoff.created_at OR NEW.created_at > clock_timestamp()
        OR NOT EXISTS (SELECT 1 FROM empleados WHERE id = NEW.actor_id AND activo IS TRUE)
     THEN
@@ -322,6 +340,74 @@ END $$;
 CREATE TRIGGER ad_1218_decision_insert
 BEFORE INSERT ON amex_direct_1218_decisions
 FOR EACH ROW EXECUTE FUNCTION amex_direct_1218_decision_guard();
+
+-- A new 1218 expense reserves the whole invoice from confirmation. Existing COI
+-- modes only refer to or reclassify the prior obligation.
+CREATE FUNCTION amex_direct_1218_fiscal_owner_guard() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE
+    report_id uuid;
+    manual_uuid text;
+    prior_report_id uuid;
+    prior_manual_uuid text;
+    active boolean := true;
+    prior_active boolean := false;
+    fiscal text;
+BEGIN
+    IF TG_TABLE_NAME = 'amex_direct_items' THEN
+        report_id := NEW.cfdi_id;
+        manual_uuid := NEW.declared_uuid;
+        IF TG_OP = 'UPDATE' THEN
+            prior_report_id := OLD.cfdi_id;
+            prior_manual_uuid := OLD.declared_uuid;
+            prior_active := true;
+        END IF;
+    ELSE
+        report_id := NEW.cfdi_report_id;
+        manual_uuid := NEW.cfdi_uuid_manual;
+        IF TG_OP = 'UPDATE' THEN
+            prior_report_id := OLD.cfdi_report_id;
+            prior_manual_uuid := OLD.cfdi_uuid_manual;
+        END IF;
+        IF TG_TABLE_NAME = 'expense_reports' THEN
+            active := NEW.estado_gasto = 'activo';
+            prior_active := TG_OP = 'UPDATE' AND OLD.estado_gasto = 'activo';
+        ELSE
+            active := NEW.estado NOT IN ('cancelado', 'rechazado');
+            prior_active := TG_OP = 'UPDATE' AND OLD.estado NOT IN ('cancelado', 'rechazado');
+        END IF;
+    END IF;
+    IF NOT active OR (prior_active AND (report_id, manual_uuid)
+                      IS NOT DISTINCT FROM (prior_report_id, prior_manual_uuid)) THEN
+        RETURN NEW;
+    END IF;
+    manual_uuid := amex_direct_1218_canonical_uuid(manual_uuid);
+    -- Lock before reading reservations even when the owner only supplies a UUID.
+    FOR fiscal IN
+        SELECT canonical FROM (
+            SELECT upper(btrim(cfdi_uuid)) AS canonical FROM cfdi_reports WHERE id = report_id
+            UNION SELECT manual_uuid
+        ) identities WHERE canonical IS NOT NULL AND canonical <> '' ORDER BY canonical
+    LOOP
+        PERFORM pg_advisory_xact_lock(hashtext('cfdi-evidence:' || fiscal));
+        IF EXISTS (SELECT 1 FROM amex_direct_1218_decisions d
+                   WHERE d.fiscal_uuid = fiscal AND d.proof->>'mode' = 'unposted') THEN
+            RAISE EXCEPTION 'CFDI already reserved in Acreedores 1218' USING ERRCODE = '23514';
+        END IF;
+    END LOOP;
+    RETURN NEW;
+END $$;
+
+CREATE TRIGGER ad_1218_expense_fiscal_owner
+BEFORE INSERT OR UPDATE OF cfdi_report_id, cfdi_uuid_manual, estado_gasto ON expense_reports
+FOR EACH ROW EXECUTE FUNCTION amex_direct_1218_fiscal_owner_guard();
+
+CREATE TRIGGER ad_1218_document_fiscal_owner
+BEFORE INSERT OR UPDATE OF cfdi_report_id, cfdi_uuid_manual, estado ON documentos
+FOR EACH ROW EXECUTE FUNCTION amex_direct_1218_fiscal_owner_guard();
+
+CREATE TRIGGER ad_1218_item_fiscal_owner
+BEFORE INSERT OR UPDATE OF cfdi_id, declared_uuid ON amex_direct_items
+FOR EACH ROW EXECUTE FUNCTION amex_direct_1218_fiscal_owner_guard();
 
 CREATE FUNCTION amex_direct_1218_projection_guard() RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE

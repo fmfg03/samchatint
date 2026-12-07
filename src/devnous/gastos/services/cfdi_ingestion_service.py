@@ -188,12 +188,27 @@ class CFDIConflictError(CFDIIngestionError):
 class CFDIDuplicateLinkError(CFDIIngestionError):
     """Raised when a CFDI is already linked and sharing was not confirmed."""
 
-    def __init__(self, cfdi_uuid: str):
+    def __init__(self, cfdi_uuid: str, *, message: str | None = None):
         self.cfdi_uuid = cfdi_uuid
         super().__init__(
-            "La factura ya está vinculada a otro gasto o solicitud. "
-            "Confirme explícitamente que es una factura compartida para continuar."
+            message or (
+                "La factura ya está vinculada a otro gasto o solicitud. "
+                "Confirme explícitamente que es una factura compartida para continuar."
+            )
         )
+
+
+_CREDITOR_1218_RESERVATION_MESSAGE = (
+    "La factura está reservada por Acreedores de 1218 por el importe completo."
+)
+
+
+@dataclass(frozen=True)
+class CFDICreditor1218UsageConflict:
+    empleado_id: None = None
+
+    def message(self) -> str:
+        return _CREDITOR_1218_RESERVATION_MESSAGE
 
 
 @dataclass(frozen=True)
@@ -309,6 +324,23 @@ async def lock_cfdi_identity(session: AsyncSession, fiscal_uuid: str) -> None:
         )
 
 
+async def creditor_1218_reserves_cfdi(session: AsyncSession, fiscal_uuid: str) -> bool:
+    """The owner migration is optional when the 1218 workflow is disabled."""
+    if session.get_bind().dialect.name != "postgresql" or not await session.scalar(
+        text("SELECT to_regclass('amex_direct_1218_decisions') IS NOT NULL")
+    ):
+        return False
+    return bool(
+        await session.scalar(
+            text("""
+                SELECT EXISTS (SELECT 1 FROM amex_direct_1218_decisions
+                               WHERE fiscal_uuid = :fiscal_uuid AND proof->>'mode' = 'unposted')
+            """),
+            {"fiscal_uuid": normalize_cfdi_uuid_to_canonical(fiscal_uuid)},
+        )
+    )
+
+
 async def find_blocking_cfdi_evidence(
     session: AsyncSession,
     fiscal_uuid: str,
@@ -403,6 +435,10 @@ async def validate_cfdi_evidence_link(
                 .with_for_update()
             )
         await lock_cfdi_identity(session, fiscal_uuid)
+        if await creditor_1218_reserves_cfdi(session, fiscal_uuid):
+            raise CFDIDuplicateLinkError(
+                fiscal_uuid, message=_CREDITOR_1218_RESERVATION_MESSAGE
+            )
         owners = (
             (
                 await session.execute(
@@ -467,7 +503,7 @@ async def find_blocking_cfdi_usage(
     report_id: Any,
     *,
     exclude_documento_id: Optional[Any] = None,
-) -> Optional[CFDIUsageConflict]:
+) -> Optional[CFDIUsageConflict | CFDICreditor1218UsageConflict]:
     """Return the record that reserved a CFDI once it reaches budget control."""
     documento_conditions = [
         Documento.cfdi_report_id == report_id,
@@ -506,6 +542,8 @@ async def find_blocking_cfdi_usage(
     report = await session.get(CFDIReport, report_id)
     if report is None:
         return None
+    if await creditor_1218_reserves_cfdi(session, report.cfdi_uuid):
+        return CFDICreditor1218UsageConflict()
     return await find_blocking_cfdi_evidence(
         session, report.cfdi_uuid, exclude_documento_id=exclude_documento_id
     )
