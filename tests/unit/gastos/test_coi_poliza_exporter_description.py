@@ -186,6 +186,7 @@ def test_report_policy_preserves_tax_movements_and_balance():
             subtotal_amount=100,
             iva_amount=16,
             cuenta_iva="1180",
+            cfdi_uuid=f"UUID-{index}",
             poliza_group_key="informe:tax",
             poliza_reference="I-TAX",
             poliza_description="Informe I-TAX",
@@ -199,6 +200,19 @@ def test_report_policy_preserves_tax_movements_and_balance():
     assert len([row for row in movements if row[1] == "1180"]) == 2
     assert sum(float(row[5] or 0) for row in movements) == 232
     assert sum(float(row[6] or 0) for row in movements) == 232
+
+    [imported] = parse_coi_workbook("poliza.xlsx", generate_coi_poliza_xlsx(expenses))
+    assert imported.line_count_declared == 6
+    assert imported.cfdi is not None
+    assert imported.cfdi.cfdi_uuid == "UUID-2"
+    assert [
+        (line.concepto, line.debe, line.haber)
+        for line in imported.lines
+        if line.cuenta_codigo == "1180"
+    ] == [
+        ("IVA - G-1 / Hospedaje Fase Nacional LTTB", 16, None),
+        ("IVA - G-2 / Hospedaje Fase Nacional LTTB", 16, None),
+    ]
 
 
 def test_standalone_zip_preserves_references_and_duplicate_filename_suffix():

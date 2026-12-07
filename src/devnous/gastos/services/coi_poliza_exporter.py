@@ -403,11 +403,16 @@ def _safe_cell_text(value: Any) -> Any:
 
 
 def _movement_row(movement: Dict[str, Any]) -> CoiRow:
+    concept = movement["concepto"]
+    if movement.get("kind") in {"iva", "debe_iva", "debe_iva_pase"}:
+        if not re.match(r"\s*IVA\b", concept or "", re.IGNORECASE):
+            concept = f"IVA - {concept}" if (concept or "").strip() else "IVA"
+
     return [
         "",
         movement["cuenta"],
         "0",
-        movement["concepto"],
+        concept,
         "1",
         plain_amount_value(movement["debe"]),
         plain_amount_value(movement["haber"]),

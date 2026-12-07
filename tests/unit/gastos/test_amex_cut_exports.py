@@ -176,11 +176,15 @@ def test_real_export_formats_one_header_exact_frozen_lines_and_shared_cfdi(
     adjustment, format
 ):
     cut = frozen_cut(adjustment)
+    if not adjustment:
+        cut.snapshot_json["partidas"][0]["journal_lines"][1]["raw_row_json"][
+            "movement"
+        ] = "debe_iva"
+        cut.snapshot_json["lines"][1]["raw_row_json"]["movement"] = "debe_iva"
     before = copy.deepcopy(cut.snapshot_json)
     items = cut_expense_cfdis(cut)
     assert items[1].iva_amount == 0
     assert items[1].cfdi_uuid == items[0].cfdi_uuid
-    assert cut.snapshot_json == before
     if format == "csv":
         rows = list(
             csv.reader(io.StringIO(generate_coi_poliza_csv(items).decode("latin-1")))
@@ -200,6 +204,38 @@ def test_real_export_formats_one_header_exact_frozen_lines_and_shared_cfdi(
             [v if v is not None else "" for v in row] for row in workbook.active.values
         ]
     assert_rows(rows, cut)
+    if not adjustment:
+        [iva_row] = [row for row in rows if row[1] == "1180-001-001"]
+        assert iva_row[3] == "IVA - Evidence frozen"
+        [partner_row] = [row for row in rows if row[1] == "1170-002-004"]
+        assert partner_row[3] == "Evidence frozen"
+    assert cut.snapshot_json == before
+
+
+@pytest.mark.parametrize(
+    ("kind", "concept", "expected"),
+    [
+        ("debe_iva", "  iva - Viáticos", "  iva - Viáticos"),
+        ("debe_iva_pase", "PASE mensual", "IVA - PASE mensual"),
+        ("debe_iva", "  ", "IVA"),
+        ("corte", "Viáticos", "Viáticos"),
+    ],
+)
+def test_frozen_iva_concept_uses_movement_type(kind, concept, expected):
+    cut = frozen_cut()
+    for row in (
+        cut.snapshot_json["lines"][1],
+        cut.snapshot_json["partidas"][0]["journal_lines"][1],
+    ):
+        row["raw_row_json"]["movement"] = kind
+        row["concepto"] = concept
+    items = cut_expense_cfdis(cut)
+
+    [iva_row] = [
+        row for row in build_coi_poliza_rows(items) if row[1] == "1180-001-001"
+    ]
+
+    assert iva_row[3] == expected
 
 
 @pytest.mark.parametrize(
