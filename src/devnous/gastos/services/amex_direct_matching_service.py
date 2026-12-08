@@ -22,6 +22,7 @@ from ..models import (
 )
 from .amex_accounting_identity_service import accounting_expense_condition
 from .amex_direct_common import (
+    DirectAccessError,
     DirectConflict,
     DirectResult,
     descriptor_key,
@@ -39,6 +40,10 @@ from .amex_direct_effective_source_service import (
     load_effective_sources,
 )
 from .amex_direct_no_cfdi_service import active_decision, load_decision_heads
+from .amex_direct_statement_grants import (
+    can_try_statement_grant,
+    load_granted_statement,
+)
 from .cfdi_expense_link_service import link_expense_to_cfdi_if_manual_uuid_set
 from .cfdi_ingestion_service import (
     find_blocking_cfdi_usage,
@@ -815,10 +820,25 @@ async def exclude_direct_credit(
     expected_source_version: int,
     reason: str,
     confirmed: bool,
+    allow_statement_grant: bool = False,
 ) -> DirectResult:
-    statement, state, context, config = await load_statement(
-        session, actor_id, import_id, "excluir_credito", locked=True, finance=True
-    )
+    grant = None
+    try:
+        statement, state, _, _ = await load_statement(
+            session, actor_id, import_id, "excluir_credito", locked=True, finance=True
+        )
+    except (DirectAccessError, DirectConflict) as exc:
+        if not allow_statement_grant or not can_try_statement_grant(
+            exc, actor_id=actor_id, import_id=import_id
+        ):
+            raise
+        statement, state, _, grant = await load_granted_statement(
+            session,
+            actor_id=actor_id,
+            import_id=import_id,
+            action="excluir_credito",
+            locked=True,
+        )
     await require_unfrozen(session, import_id)
     if (
         state.source_version != expected_source_version
@@ -826,12 +846,31 @@ async def exclude_direct_credit(
         or not reason.strip()
     ):
         return DirectResult("pending", "credit_exclusion_confirmation_required")
-    item = await session.get(
-        AmexDirectItem, item_id, populate_existing=True, with_for_update=True
-    )
+    if grant is None:
+        item = await session.get(
+            AmexDirectItem, item_id, populate_existing=True, with_for_update=True
+        )
+    else:
+        item = (
+            await session.execute(
+                select(AmexDirectItem)
+                .where(
+                    AmexDirectItem.id == item_id,
+                    AmexDirectItem.import_id == import_id,
+                    AmexDirectItem.import_item_id.in_(grant.original_item_ids),
+                    AmexDirectItem.movement_kind == "credit",
+                )
+                .execution_options(populate_existing=True)
+                .with_for_update()
+            )
+        ).scalar_one_or_none()
+        if item is None:
+            raise DirectAccessError("actor_scope_denied")
     if item is None or item.import_id != import_id:
         raise DirectConflict("known_credit_required")
     source = await effective_source_for_item(session, item)
+    if grant is not None and not grant.allows_credit(item, source):
+        raise DirectAccessError("actor_scope_denied")
     if source.movement_kind != "credit":
         raise DirectConflict("known_credit_required")
     if item.credit_excluded:
@@ -839,13 +878,16 @@ async def exclude_direct_credit(
             "exists", statement=statement, source_version=state.source_version
         )
     item.credit_excluded = True
+    payload = {"reason": reason, "not_payment": True, "not_fiscal_reversal": True}
+    if grant is not None:
+        payload["statement_grant_approval_ref"] = grant.approval_ref
     await record_event(
         session,
         item,
         state,
         actor_id,
         "credit_exclusion",
-        {"reason": reason, "not_payment": True, "not_fiscal_reversal": True},
+        payload,
     )
     await session.flush()
     return DirectResult(

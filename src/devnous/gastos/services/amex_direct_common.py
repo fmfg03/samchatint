@@ -246,6 +246,48 @@ async def load_statement(
     if not accessible:
         raise DirectAccessError("actor_scope_denied")
     card_ids = [UUID(value) for row in accessible for value in row["card_account_ids"]]
+    statement, state, context = await _load_statement_source(
+        session, import_id, card_ids, locked=locked
+    )
+    correcting = requested_company_code is not None
+    if correcting and (not finance or action != "contexto"):
+        raise DirectAccessError("finance_context_correction_required")
+    config = configuration_for(
+        statement.card_account_id,
+        (
+            requested_company_code
+            if correcting
+            else (context.company_code if context else None)
+        ),
+        (
+            requested_receiver_rfc
+            if correcting
+            else (context.receiver_rfc if context else None)
+        ),
+    )
+    if config is None:
+        raise DirectConflict("contexto_fiscal_pendiente")
+    await authorize(
+        session, actor_id, action, config=config, finance=finance, budget=budget
+    )
+    if context is not None and not correcting:
+        await _require_current_context_config(
+            session,
+            import_id,
+            context,
+            config,
+            allow_frozen=action in {"ver", "fuente", "exportar"},
+        )
+    if locked:
+        # The existing statement wrappers own import BEFORE global recognition.
+        await lock_recognition(session)
+    return statement, state, context, config
+
+
+async def _load_statement_source(
+    session: Any, import_id: UUID, card_ids: list[UUID], *, locked: bool
+) -> tuple[Any, Any, Any]:
+    """Resolve a direct import within a card scope already authorized by the caller."""
     await require_amex_direct_schema(session)
     query = (
         select(AmexStatementImport)
@@ -271,37 +313,25 @@ async def load_statement(
         if state and state.context_id
         else None
     )
-    correcting = requested_company_code is not None
-    if correcting and (not finance or action != "contexto"):
-        raise DirectAccessError("finance_context_correction_required")
-    config = configuration_for(
-        statement.card_account_id,
-        (
-            requested_company_code
-            if correcting
-            else (context.company_code if context else None)
-        ),
-        (
-            requested_receiver_rfc
-            if correcting
-            else (context.receiver_rfc if context else None)
-        ),
-    )
-    if config is None:
-        raise DirectConflict("contexto_fiscal_pendiente")
-    await authorize(
-        session, actor_id, action, config=config, finance=finance, budget=budget
-    )
-    mismatch = context is not None and context.config_hash != digest(config)
-    if mismatch and not correcting:
-        from .amex_direct_account_treatment_service import policy_for_config
+    return statement, state, context
 
-        try:
-            await policy_for_config(session, config, context)
-            mismatch = False
-        except DirectConflict:
-            pass
-    if context and not correcting and mismatch:
+
+async def _require_current_context_config(
+    session: Any,
+    import_id: UUID,
+    context: Any,
+    config: dict[str, Any],
+    *,
+    allow_frozen: bool = False,
+) -> None:
+    """Trust an exact fiscal policy, preserving the legacy frozen-read rule."""
+    if context.config_hash == digest(config):
+        return
+    from .amex_direct_account_treatment_service import policy_for_config
+
+    try:
+        await policy_for_config(session, config, context)
+    except DirectConflict:
         cut = (
             await session.execute(
                 select(AmexDirectAccountingCut.id).where(
@@ -317,12 +347,8 @@ async def load_statement(
                     )
                 )
             ).first()
-        if not cut or action not in {"ver", "fuente", "exportar"}:
-            raise DirectConflict("authorized_context_changed")
-    if locked:
-        # The existing statement wrappers own import BEFORE global recognition.
-        await lock_recognition(session)
-    return statement, state, context, config
+        if not cut or not allow_frozen:
+            raise DirectConflict("authorized_context_changed") from None
 
 
 async def require_unfrozen(session: Any, import_id: UUID) -> None:
