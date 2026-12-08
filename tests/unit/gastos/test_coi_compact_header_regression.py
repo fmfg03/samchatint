@@ -75,7 +75,7 @@ def test_reported_lengths_preserve_supplied_text_without_reconstructing_it(
     assert len(supplied) == length
     assert sheet["D4"].value == supplied
     assert sheet["D5"].value == "Concepto manual distinto"
-    assert sheet["C3"].value == "Beneficiario: Proveedor ficticio / " + supplied
+    assert sheet["C3"].value == "Proveedor ficticio / " + supplied
     assert sheet["C3"].value.endswith(ending)
     assert supplied in sheet["C3"].value
 
@@ -84,13 +84,14 @@ def test_header_deduplicates_fields_while_reason_precedes_additional_operation()
     expense = _expense(export_reference="O-26001241")
     header = _header(expense)
     assert header == (
-        "Beneficiario: Proveedor ficticio / O-26001241 / "
+        "Proveedor ficticio / O-26001241 / "
         "Traslado médico y alimentación / Proyecto de prueba / OP-PRUEBA"
     )
     for value in ("Proveedor ficticio", "Proyecto de prueba", "OP-PRUEBA"):
         assert header.count(value) == 1
     assert "Operaciones:" not in header
     assert "Contexto:" not in header
+    assert "Beneficiario:" not in header
 
 
 def test_long_accented_reason_is_not_truncated_at_120():
@@ -100,7 +101,7 @@ def test_long_accented_reason_is_not_truncated_at_120():
     assert reason.strip() in header
     assert len(header) > 4000
     assert _workbook([expense])["Poliza COI"]["D4"].value == (
-        f"O-FIXTURE / Proveedor ficticio / {reason.strip()} / Proyecto de prueba"
+        f"Proveedor ficticio / {reason.strip()} / Proyecto de prueba"
     )
 
 
@@ -114,7 +115,7 @@ def test_long_accented_reason_is_not_truncated_at_120():
             "",
             " Ana  Pérez ",
             "",
-            "Beneficiario: Ana Pérez / Motivo",
+            "Ana Pérez / Motivo",
             "Ana Pérez",
             "Motivo",
         ),
@@ -130,7 +131,7 @@ def test_long_accented_reason_is_not_truncated_at_120():
             "",
             "Ana",
             "Proyecto",
-            "Beneficiario: Ana / Motivo / Proyecto",
+            "Ana / Motivo / Proyecto",
             "Ana",
             "Motivo / Proyecto",
         ),
@@ -174,7 +175,7 @@ def test_explicit_policy_description_is_not_deduplicated_as_metadata():
         poliza_context_description="Proyecto de prueba",
     )
     assert _header(expense) == (
-        "Beneficiario: Ana Pérez / REF / Ana Pérez / Ana Pérez Norte / MÉDICO / "
+        "Ana Pérez / REF / Ana Pérez / Ana Pérez Norte / MÉDICO / "
         "Proyecto de prueba ampliado / Proyecto de prueba / OP-PRUEBA"
     )
 
@@ -219,11 +220,12 @@ def test_only_generated_counterpart_is_removed_when_values_match(
         poliza_operation_reference="",
         poliza_context_description="",
     )
-    before = exporter._expense_description(expense)
     payload = exporter.generate_coi_poliza_xlsx([expense])
     sheet = load_workbook(io.BytesIO(payload))["Poliza COI"]
-    assert sheet["C3"].value == "Beneficiario: Proveedor X / " + expected_body
-    assert sheet["D4"].value == before
+    assert sheet["C3"].value == "Proveedor X / " + expected_body
+    assert sheet["D4"].value == " / ".join(
+        field for field in (counterpart, reason, project) if field
+    )
     parsed = parse_coi_workbook("synthetic.xlsx", payload)
     assert parsed[0].beneficiario_nombre == "Proveedor X"
     assert parsed[0].concepto_resumen == expected_body
@@ -278,7 +280,7 @@ def _release_header(group):
 @pytest.mark.parametrize(
     "scenario", ["single", "report", "mixed", "frozen", "metadata_free_member"]
 )
-def test_release_equivalence_outside_header_text(monkeypatch, scenario):
+def test_release_equivalence_outside_display_text_and_metadata(monkeypatch, scenario):
     expenses = [
         _expense(
             base_amount=95.0,
@@ -334,8 +336,18 @@ def test_release_equivalence_outside_header_text(monkeypatch, scenario):
     manifest = [["referencia", "proyecto"], ["O-FIXTURE", "Proyecto de prueba"]]
     csv_before = exporter.generate_coi_poliza_csv(expenses)
     rows_before = exporter.build_coi_poliza_rows(expenses)
+    build_rows = exporter.build_coi_poliza_rows
     with monkeypatch.context() as baseline:
-        baseline.setattr(exporter, "_coi_policy_xlsx_description", _release_header)
+        baseline.setattr(
+            exporter,
+            "_coi_policy_xlsx_header",
+            lambda group: (_release_header(group), "", ""),
+        )
+        baseline.setattr(
+            exporter,
+            "build_coi_poliza_rows",
+            lambda expenses, **kwargs: build_rows(expenses),
+        )
         before = exporter.generate_coi_poliza_xlsx(
             expenses, lote_manifest_rows=manifest
         )
@@ -346,12 +358,18 @@ def test_release_equivalence_outside_header_text(monkeypatch, scenario):
 
     wb_before = load_workbook(io.BytesIO(before))
     wb_after = load_workbook(io.BytesIO(after))
-    assert wb_before.sheetnames == wb_after.sheetnames
-    header_cells = {
-        row[2].coordinate
-        for row in wb_before["Poliza COI"].iter_rows()
-        if row[0].value == "Eg"
-    }
+    has_beneficiary = scenario in {"single", "report", "frozen"}
+    expected_sheets = wb_before.sheetnames.copy()
+    if has_beneficiary:
+        expected_sheets.append(exporter.COI_METADATA_SHEET)
+        assert wb_after[exporter.COI_METADATA_SHEET].sheet_state == "hidden"
+    assert wb_after.sheetnames == expected_sheets
+    display_cells = set()
+    for row in wb_before["Poliza COI"].iter_rows():
+        if row[0].value == "Eg":
+            display_cells.add(row[2].coordinate)
+        if scenario != "frozen" and row[2].value == "0" and row[4].value == "1":
+            display_cells.add(row[3].coordinate)
     for name in wb_before.sheetnames:
         old, new = wb_before[name], wb_after[name]
         assert old.calculate_dimension() == new.calculate_dimension()
@@ -359,16 +377,14 @@ def test_release_equivalence_outside_header_text(monkeypatch, scenario):
             for a, b in zip(old_row, new_row, strict=True):
                 assert a._style == b._style
                 assert a.number_format == b.number_format
-                if name != "Poliza COI" or a.coordinate not in header_cells:
+                if name != "Poliza COI" or a.coordinate not in display_cells:
                     assert a.value == b.value
                     assert a.data_type == b.data_type
 
-    # Full package comparison verifies sheets, identifiers, grouping, row order,
-    # styles and dimensions; only Eg column C text and generation times may vary.
+    # Outside the declared display changes, preserve the original COI sheet XML.
     with zipfile.ZipFile(io.BytesIO(before)) as old_zip, zipfile.ZipFile(
         io.BytesIO(after)
     ) as new_zip:
-        assert old_zip.namelist() == new_zip.namelist()
         ns = {"s": "http://schemas.openxmlformats.org/spreadsheetml/2006/main"}
         for name in old_zip.namelist():
             old, new = old_zip.read(name), new_zip.read(name)
@@ -376,8 +392,8 @@ def test_release_equivalence_outside_header_text(monkeypatch, scenario):
                 roots = [ET.fromstring(old), ET.fromstring(new)]
                 for root in roots:
                     for cell in root.findall(".//s:c", ns):
-                        if cell.attrib["r"] in header_cells:
-                            cell.find("s:is/s:t", ns).text = "HEADER_TEXT"
+                        if cell.attrib["r"] in display_cells:
+                            cell.find("s:is/s:t", ns).text = "DISPLAY_TEXT"
                 assert ET.tostring(roots[0]) == ET.tostring(roots[1])
             elif name == "docProps/core.xml":
                 roots = [ET.fromstring(old), ET.fromstring(new)]
@@ -386,5 +402,9 @@ def test_release_equivalence_outside_header_text(monkeypatch, scenario):
                         if element.tag.endswith(("}created", "}modified")):
                             element.text = "GENERATION_TIME"
                 assert ET.tostring(roots[0]) == ET.tostring(roots[1])
-            else:
+            elif not has_beneficiary or name not in {
+                "[Content_Types].xml",
+                "xl/workbook.xml",
+                "xl/_rels/workbook.xml.rels",
+            }:
                 assert old == new, name

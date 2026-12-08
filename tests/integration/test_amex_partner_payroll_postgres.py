@@ -318,6 +318,8 @@ async def test_partial_payroll_then_bank_liquidation_with_separate_exports(direc
     assert p1218["Poliza COI"]["B5"].value == policy["p1218_payable"]["code"]
     assert p1218["Poliza COI"]["F4"].value == 300.25
     assert p1218["Poliza COI"]["G5"].value == 300.25
+    assert p1218["Poliza COI"]["D4"].value == "Descuento AMEX por nómina"
+    assert p1218["Poliza COI"]["D5"].value == "Descuento AMEX por nómina"
     assert p1218["Resumen"]["B7"].value == 0
     assert not any("INICIO_CFDI" in row for row in p1218["Poliza COI"].values)
     sports = await book(pg, args, first.operation_id, "sports")
@@ -341,6 +343,8 @@ async def test_partial_payroll_then_bank_liquidation_with_separate_exports(direc
     ):
         workbook = await book(pg, args, bank.operation_id, company)
         assert workbook["Poliza COI"][bank_row].value == bank_code
+        assert workbook["Poliza COI"]["D4"].value == "Liquidación AMEX"
+        assert workbook["Poliza COI"]["D5"].value == "Liquidación AMEX"
     assert (
         await pg.conn.fetchval("SELECT count(*) FROM amex_partner_payroll_events") == 3
     )
