@@ -177,6 +177,7 @@ from ..services.customer_success_audit import (
 )
 from ..services.access_control_service import (
     SUPPLIER_CATALOG_READ_PATH,
+    can_read_account_catalog,
     can_read_supplier_catalog,
     is_catalog_admin_user,
 )
@@ -19408,10 +19409,18 @@ def _cuentas_contables_export_csv(cuentas: List[CuentaContable]) -> str:
     return "\ufeff" + output.getvalue()
 
 
+async def _require_account_catalog_admin(
+    current_empleado: Empleado = require_admin_finanzas(),
+) -> Empleado:
+    if not is_catalog_admin_user(current_empleado):
+        raise HTTPException(403, "Se requiere administrar el catálogo de cuentas.")
+    return current_empleado
+
+
 @router.get("/admin/cuentas-contables/export.csv", response_class=Response)
 async def export_cuentas_contables_csv(
     session: AsyncSession = Depends(get_db_session),
-    current_empleado: Empleado = require_admin_finanzas(),
+    current_empleado: Empleado = Depends(_require_account_catalog_admin),
 ) -> Response:
     """Download the full accounting account catalog for bulk maintenance."""
     result = await session.execute(select(CuentaContable).order_by(CuentaContable.codigo))
@@ -19434,15 +19443,18 @@ async def admin_cuentas_contables(
     bi_scope: Optional[str] = Query(None),
     current_empleado: Empleado = require_admin_finanzas(),
 ):
-    """Admin interface for managing accounting accounts."""
+    """Accounting catalog with management controls for catalog administrators."""
+    can_manage = is_catalog_admin_user(current_empleado)
+    if not can_manage and not can_read_account_catalog(current_empleado):
+        raise HTTPException(403, "Se requiere acceso al catálogo de cuentas.")
     query = select(CuentaContable).order_by(CuentaContable.codigo)
 
     # If BI context is present, show only cuentas used by filtered expenses.
-    bi_year_safe = (bi_year or "").strip()
+    bi_year_safe = (bi_year or "").strip() if can_manage else ""
     bi_year_safe = (
         bi_year_safe if (bi_year_safe.isdigit() and len(bi_year_safe) == 4) else ""
     )
-    bi_scope_safe = (bi_scope or "").strip().lower()
+    bi_scope_safe = (bi_scope or "").strip().lower() if can_manage else ""
     if bi_scope_safe not in {"all", ACTIVE_TOURNAMENT_SCOPE}:
         bi_scope_safe = ""
     if bi_year_safe or bi_scope_safe:
@@ -19481,11 +19493,60 @@ async def admin_cuentas_contables(
     result = await session.execute(query)
     cuentas = result.scalars().all()
 
+    heading = "Gestión de Cuentas Contables" if can_manage else "Cuentas contables"
+    subtitle = (
+        "Administra el catálogo de cuentas contables"
+        if can_manage
+        else "Consulta el catálogo de cuentas contables"
+    )
+    management_controls = ""
+    if can_manage:
+        management_controls = f"""
+            <div style="display:flex;gap:12px;flex-wrap:wrap;margin:0 0 22px 0;">
+                <a href="/admin/cuentas-contables/export.csv" class="btn btn-secondary">Bajar cat&aacute;logo</a>
+                <a href="/admin/cuentas-contables/carga-masiva" class="btn btn-primary">Subir cat&aacute;logo</a>
+            </div>
+
+            <div class="form-section">
+                <h2 style="margin-bottom: 15px;">➕ Agregar Nueva Cuenta Contable</h2>
+                <form method="POST" action="/admin/cuentas-contables/create{bi_query_suffix}">
+                    <div class="form-group">
+                        <label for="codigo">Código *</label>
+                        <input type="text" id="codigo" name="codigo" required placeholder="Ej: 5300-010-001">
+                        <small style="color: #666; display: block; margin-top: 5px;">El código debe ser único</small>
+                    </div>
+                    <div class="form-group">
+                        <label for="nombre">Nombre *</label>
+                        <input type="text" id="nombre" name="nombre" required placeholder="Ej: GASTOS DE VIAJE TRANSPORTE">
+                    </div>
+                    <div class="form-group">
+                        <label for="tipo">Tipo *</label>
+                        <select id="tipo" name="tipo" required>
+                            <option value="gasto">Gasto</option>
+                            <option value="proveedor">Proveedor</option>
+                            <option value="anticipo">Anticipo</option>
+                            <option value="iva">IVA</option>
+                            <option value="retencion">Retención</option>
+                            <option value="banco">Banco</option>
+                            <option value="otro">Otro</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <div class="checkbox-group">
+                            <input type="checkbox" id="activo" name="activo" checked>
+                            <label for="activo" style="margin: 0;">Activo</label>
+                        </div>
+                    </div>
+                    <button type="submit" class="btn btn-primary">Crear Cuenta</button>
+                </form>
+            </div>
+        """
+
     html_content = f"""
     <!DOCTYPE html>
     <html>
     <head>
-        <title>Gestión de Cuentas Contables - Copa Telmex</title>
+        <title>{heading} - Copa Telmex</title>
         <meta charset="utf-8">
         <meta name="viewport" content="width=device-width, initial-scale=1">
         <style>
@@ -19670,48 +19731,11 @@ async def admin_cuentas_contables(
         <div class="container">
             {render_admin_navigation(current_empleado, "cuentas", subtitle="Plan de cuentas y clasificación contable base para gastos, pólizas y conciliación.")}
 
-            <h1>Gestión de Cuentas Contables</h1>
-            <p class="subtitle">Administra el catálogo de cuentas contables</p>
+            <h1>{heading}</h1>
+            <p class="subtitle">{subtitle}</p>
             {bi_context_html}
 
-            <div style="display:flex;gap:12px;flex-wrap:wrap;margin:0 0 22px 0;">
-                <a href="/admin/cuentas-contables/export.csv" class="btn btn-secondary">Bajar cat&aacute;logo</a>
-                <a href="/admin/cuentas-contables/carga-masiva" class="btn btn-primary">Subir cat&aacute;logo</a>
-            </div>
-
-            <div class="form-section">
-                <h2 style="margin-bottom: 15px;">➕ Agregar Nueva Cuenta Contable</h2>
-                <form method="POST" action="/admin/cuentas-contables/create{bi_query_suffix}">
-                    <div class="form-group">
-                        <label for="codigo">Código *</label>
-                        <input type="text" id="codigo" name="codigo" required placeholder="Ej: 5300-010-001">
-                        <small style="color: #666; display: block; margin-top: 5px;">El código debe ser único</small>
-                    </div>
-                    <div class="form-group">
-                        <label for="nombre">Nombre *</label>
-                        <input type="text" id="nombre" name="nombre" required placeholder="Ej: GASTOS DE VIAJE TRANSPORTE">
-                    </div>
-                    <div class="form-group">
-                        <label for="tipo">Tipo *</label>
-                        <select id="tipo" name="tipo" required>
-                            <option value="gasto">Gasto</option>
-                            <option value="proveedor">Proveedor</option>
-                            <option value="anticipo">Anticipo</option>
-                            <option value="iva">IVA</option>
-                            <option value="retencion">Retención</option>
-                            <option value="banco">Banco</option>
-                            <option value="otro">Otro</option>
-                        </select>
-                    </div>
-                    <div class="form-group">
-                        <div class="checkbox-group">
-                            <input type="checkbox" id="activo" name="activo" checked>
-                            <label for="activo" style="margin: 0;">Activo</label>
-                        </div>
-                    </div>
-                    <button type="submit" class="btn btn-primary">Crear Cuenta</button>
-                </form>
-            </div>
+            {management_controls}
 
             <div style="margin-top: 30px;">
                 <h2 style="margin-bottom: 20px;">📋 Cuentas Contables ({len(cuentas)})</h2>
@@ -19724,7 +19748,7 @@ async def admin_cuentas_contables(
                             <th>Nombre</th>
                             <th>Tipo</th>
                             <th>Estado</th>
-                            <th>Acciones</th>
+                            {"<th>Acciones</th>" if can_manage else ""}
                         </tr>
                     </thead>
                     <tbody>
@@ -19733,15 +19757,20 @@ async def admin_cuentas_contables(
     for cuenta in cuentas:
         status_class = "badge-active" if cuenta.activo else "badge-inactive"
         status_text = "Activo" if cuenta.activo else "Inactivo"
-        html_content += f"""
-                        <tr>
-                            <td>{cuenta.codigo}</td>
-                            <td>{cuenta.nombre}</td>
-                            <td>{cuenta.tipo}</td>
-                            <td><span class="badge {status_class}">{status_text}</span></td>
+        action_cell = ""
+        if can_manage:
+            action_cell = f"""
                             <td>
                                 <a href="/admin/cuentas-contables/edit/{cuenta.id}{bi_query_suffix}" class="btn btn-secondary btn-small">✏️ Editar</a>
                             </td>
+            """
+        html_content += f"""
+                        <tr>
+                            <td>{escape(str(cuenta.codigo))}</td>
+                            <td>{escape(str(cuenta.nombre))}</td>
+                            <td>{escape(str(cuenta.tipo))}</td>
+                            <td><span class="badge {status_class}">{status_text}</span></td>
+                            {action_cell}
                         </tr>
 """
 
@@ -19755,10 +19784,16 @@ async def admin_cuentas_contables(
     </html>
     """
 
-    return HTMLResponse(content=html_content)
+    return HTMLResponse(
+        content=html_content,
+        headers=None if can_manage else {"Cache-Control": "private, no-store"},
+    )
 
 
-@router.post("/admin/cuentas-contables/create")
+@router.post(
+    "/admin/cuentas-contables/create",
+    dependencies=[Depends(_require_account_catalog_admin)],
+)
 async def create_cuenta_contable(
     request: Request,
     codigo: str = Form(...),
@@ -19829,7 +19864,11 @@ async def create_cuenta_contable(
         )
 
 
-@router.get("/admin/cuentas-contables/edit/{cuenta_id}", response_class=HTMLResponse)
+@router.get(
+    "/admin/cuentas-contables/edit/{cuenta_id}",
+    response_class=HTMLResponse,
+    dependencies=[Depends(_require_account_catalog_admin)],
+)
 async def edit_cuenta_contable_form(
     cuenta_id: UUIDType,
     request: Request,
@@ -19933,7 +19972,10 @@ async def edit_cuenta_contable_form(
     return HTMLResponse(content=html_content)
 
 
-@router.post("/admin/cuentas-contables/update/{cuenta_id}")
+@router.post(
+    "/admin/cuentas-contables/update/{cuenta_id}",
+    dependencies=[Depends(_require_account_catalog_admin)],
+)
 async def update_cuenta_contable(
     cuenta_id: UUIDType,
     request: Request,
@@ -20849,7 +20891,7 @@ async def seed_expense_matches_from_bank_post(
 async def carga_masiva_cuentas_contables_form(
     request: Request,
     session: AsyncSession = Depends(get_db_session),
-    current_empleado: Empleado = require_admin_finanzas(),
+    current_empleado: Empleado = Depends(_require_account_catalog_admin),
 ):
     """Bulk upload form for accounting accounts (CSV)."""
     # Get query params for success/error messages
@@ -21079,7 +21121,7 @@ async def carga_masiva_cuentas_contables_form(
 async def carga_masiva_cuentas_contables_post(
     request: Request,
     session: AsyncSession = Depends(get_db_session),
-    current_empleado: Empleado = require_admin_finanzas(),
+    current_empleado: Empleado = Depends(_require_account_catalog_admin),
     archivo_csv: UploadFile = File(...),
 ):
     """Process bulk CSV/XLSX upload for accounting accounts (UPSERT)."""

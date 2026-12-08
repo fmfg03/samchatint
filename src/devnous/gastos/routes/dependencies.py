@@ -17,6 +17,7 @@ from ..models import Empleado
 from ..services.access_control_service import (
     can_access_path,
     can_defer_path_authorization_to_route_guard,
+    is_account_catalog_path,
     is_amex_direct_path,
     is_supplier_catalog_path,
     visible_tools_for,
@@ -301,6 +302,7 @@ async def get_current_empleado(
         empleado.visible_tool_keys = set()
         empleado.can_access_path = (
             request_path.rstrip("/") != "/admin/finanzas/payment-history"
+            and not is_account_catalog_path(request_path)
             and not is_supplier_catalog_path(request_path)
         )
     if not getattr(empleado, "can_access_path", True):

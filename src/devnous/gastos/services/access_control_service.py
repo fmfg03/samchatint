@@ -29,6 +29,8 @@ ACTION_KEYS = (
     "administrar",
 )
 NON_CONFIGURABLE_GATEWAY_TOOL_KEYS = frozenset({"panel.home"})
+ACCOUNT_CATALOG_PATH = "/admin/cuentas-contables"
+ACCOUNT_CATALOG_READER_ID = "d87a03c1-7023-4b25-9867-2e2e8301e2aa"  # Daniel Dominguez Sanchez
 SUPPLIER_CATALOG_ADMIN_PATH = "/admin/proveedores-clientes"
 SUPPLIER_CATALOG_READ_PATH = f"{SUPPLIER_CATALOG_ADMIN_PATH}/consulta"
 SUPPLIER_CATALOG_READER_IDS = frozenset(
@@ -315,7 +317,7 @@ ACCESS_TOOLS: tuple[AccessTool, ...] = (
         "Cuentas contables",
         "Admin",
         "Plan de cuentas contables.",
-        ("/admin/cuentas-contables",),
+        (ACCOUNT_CATALOG_PATH,),
         FINANCE_ADMIN_ROLES,
         ("ver", "crear", "editar"),
     ),
@@ -552,6 +554,18 @@ def is_catalog_admin_user(empleado: Any) -> bool:
     )
 
 
+def can_read_account_catalog(empleado: Any) -> bool:
+    """Grant list-only accounting catalog access to the authorized employee."""
+    return (
+        getattr(empleado, "activo", False) is True
+        and str(getattr(empleado, "id", "")) == ACCOUNT_CATALOG_READER_ID
+    )
+
+
+def is_account_catalog_path(path: str) -> bool:
+    return path == ACCOUNT_CATALOG_PATH or path.startswith(f"{ACCOUNT_CATALOG_PATH}/")
+
+
 def can_read_supplier_catalog(empleado: Any) -> bool:
     """Grant the dedicated supplier view to the two active employee IDs."""
     return (
@@ -691,7 +705,11 @@ async def can_access_tool(
     if is_superadmin_role(role):
         return True
     if tool_key in CATALOG_ADMIN_TOOL_KEYS:
-        return is_catalog_admin_user(empleado)
+        return is_catalog_admin_user(empleado) or (
+            tool_key == "admin.cuentas_contables"
+            and action_key == "ver"
+            and can_read_account_catalog(empleado)
+        )
     if tool_key in NON_CONFIGURABLE_GATEWAY_TOOL_KEYS:
         return True
     action = (action_key or "ver").strip().lower()
@@ -736,6 +754,12 @@ async def can_access_path(
     *,
     fail_closed: bool = False,
 ) -> bool:
+    if is_account_catalog_path(path):
+        return is_catalog_admin_user(empleado) or (
+            path.rstrip("/") == ACCOUNT_CATALOG_PATH
+            and method.upper() == "GET"
+            and can_read_account_catalog(empleado)
+        )
     if path == SUPPLIER_CATALOG_READ_PATH or path.startswith(
         f"{SUPPLIER_CATALOG_READ_PATH}/"
     ):

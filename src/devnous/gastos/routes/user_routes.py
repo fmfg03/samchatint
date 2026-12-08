@@ -176,12 +176,14 @@ from ..services.authorization_profile_service import (
 )
 from ..services.project_authorization_service import list_position_assignments, replace_position_holders
 from ..services.access_control_service import (
+    ACCOUNT_CATALOG_PATH,
     ACCESS_TOOLS,
     ALL_ROLES,
     NON_CONFIGURABLE_GATEWAY_TOOL_KEYS,
     SUPPLIER_CATALOG_READ_PATH,
     AccessControlLookupError,
     can_defer_path_authorization_to_route_guard,
+    can_read_account_catalog,
     can_read_supplier_catalog,
     filter_cards_by_tools,
     is_catalog_admin_user,
@@ -16775,6 +16777,13 @@ async def panel(
          "Carga el estado, revisa CFDI y prepara la póliza de la tarjeta."),
         ("admin.gastos.limpieza", "/admin/gastos/sin-cuenta-contable", "Limpieza contable", "Prepara CFDI, cuentas contables y desglose fiscal antes de exportar COI."),
     ], visible_tool_keys)
+    if (
+        can_read_account_catalog(current_empleado)
+        and not _is_configuration_panel_user(current_empleado)
+    ):
+        operacion_contable_cards.append(
+            (ACCOUNT_CATALOG_PATH, "Cuentas contables", "Consultar el plan de cuentas.")
+        )
     if is_superadmin_role(getattr(current_empleado, "rol", None)):
         operacion_contable_cards.append(
             (
