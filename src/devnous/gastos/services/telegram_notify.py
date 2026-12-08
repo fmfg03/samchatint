@@ -16,6 +16,10 @@ import aiohttp
 logger = logging.getLogger(__name__)
 
 
+class TelegramDeliveryUncertain(RuntimeError):
+    """The request may have been accepted; automatic replay can duplicate it."""
+
+
 def get_telegram_bot_token() -> str:
     return (os.getenv("TELEGRAM_BOT_TOKEN") or "").strip()
 
@@ -25,6 +29,8 @@ async def send_telegram_message(
     text: str,
     parse_mode: Optional[str] = "Markdown",
     reply_markup: Optional[Dict[str, Any]] = None,
+    *,
+    require_definitive_result: bool = False,
 ) -> bool:
     """Send a message to a Telegram chat. Returns True on HTTP 200."""
     token = get_telegram_bot_token()
@@ -44,9 +50,19 @@ async def send_telegram_message(
 
     try:
         async with aiohttp.ClientSession() as session:
-            async with session.post(url, json=payload, timeout=10) as response:
+            timeout = aiohttp.ClientTimeout(total=10)
+            async with session.post(
+                url,
+                json=payload,
+                timeout=timeout,
+                allow_redirects=not require_definitive_result,
+            ) as response:
                 if response.status == 200:
                     return True
+                if require_definitive_result:
+                    if 400 <= response.status < 500 and response.status != 408:
+                        return False
+                    raise TelegramDeliveryUncertain()
                 body = await response.text()
                 logger.error(
                     "Failed to send Telegram message",
@@ -57,7 +73,9 @@ async def send_telegram_message(
                     desc = body.lower()
                     if "parse" in desc or "can't parse" in desc:
                         payload.pop("parse_mode", None)
-                        async with session.post(url, json=payload, timeout=10) as retry_resp:
+                        async with session.post(
+                            url, json=payload, timeout=timeout
+                        ) as retry_resp:
                             ok = retry_resp.status == 200
                             if not ok:
                                 logger.error(
@@ -70,12 +88,15 @@ async def send_telegram_message(
                             return ok
                 return False
     except Exception as e:
+        if require_definitive_result:
+            raise TelegramDeliveryUncertain() from None
         logger.error("Failed to send Telegram message", extra={"error": str(e)})
         return False
 
 
 def schedule_fire_and_forget(coro) -> None:
     """Run coroutine in the background; swallow errors after logging."""
+
     async def _wrapper():
         try:
             await coro

@@ -11,8 +11,8 @@ import os
 import re
 import unicodedata
 from datetime import datetime, timedelta, timezone
-from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
+from typing import Any, Dict, List, Optional, Sequence, Tuple, cast
 from uuid import UUID
 
 from sqlalchemy import and_, func, or_, select, text
@@ -28,6 +28,7 @@ from .amex_expense_service import (
 )
 from .cuenta_settlement_service import compute_cuenta_saldo_adjustments
 from .documento_semantics import approval_subject_empleado, is_employee_reimbursement
+from .telegram_informational_copies import SOURCE_EMPLOYEE, CopyEvent, publish_copies
 from .telegram_notify import schedule_fire_and_forget
 from .telegram_outbox_service import (
     create_outbox_entry,
@@ -1190,6 +1191,13 @@ async def notify_assigned_approver_new_request(
             ),
         )
 
+    submitted_at = getattr(documento, "enviado_en", None)
+    if submitted_at is not None:
+        await publish_copies(
+            CopyEvent("workflow_send_approver", cast(UUID, documento.id), submitted_at),
+            recipients,
+        )
+
 
 async def _find_monitor_alert_recipient(session: AsyncSession) -> Optional[Empleado]:
     matcher = _telegram_text_key(
@@ -1488,6 +1496,12 @@ async def notify_finance_pending_payment_on_solicitud_approve(
             recipient_empleado_id=recipient.id,
         ):
             sent += 1
+    approved_at = getattr(documento, "aprobado_en", None)
+    if approved_at is not None:
+        await publish_copies(
+            CopyEvent("finance_pending_payment", cast(UUID, documento.id), approved_at),
+            recipients,
+        )
     return sent
 
 
@@ -1527,8 +1541,13 @@ async def notify_solicitud_transferencia_paid(
     sent = 0
     seen_chat_ids: set[int] = set()
     owner = documento.empleado
+    originals: list[Empleado] = []
+    copy_family = None
 
     if owner is not None:
+        originals.append(owner)
+        if owner.id == SOURCE_EMPLOYEE:
+            copy_family = "solicitud_paid_requester"
         chat_id = (
             int(owner.telegram_user_id) if owner.telegram_user_id is not None else None
         )
@@ -1554,21 +1573,28 @@ async def notify_solicitud_transferencia_paid(
             if approver.telegram_user_id is not None
             else None
         )
-        if chat_id is not None and chat_id in seen_chat_ids:
-            return sent
-        header = "✅ *Solicitud de transferencia pagada*"
-        text = header + "\n\n" + extra + body
-        if await deliver_telegram_notification(
-            session,
-            notification_type="solicitud_paid_approver",
-            header_text=header,
-            text=text,
-            chat_id=chat_id,
-            documento_id=documento.id,
-            recipient_empleado_id=approver.id,
-        ):
-            sent += 1
+        if chat_id is None or chat_id not in seen_chat_ids:
+            originals.append(approver)
+            if approver.id == SOURCE_EMPLOYEE:
+                copy_family = "solicitud_paid_approver"
+            header = "✅ *Solicitud de transferencia pagada*"
+            text = header + "\n\n" + extra + body
+            if await deliver_telegram_notification(
+                session,
+                notification_type="solicitud_paid_approver",
+                header_text=header,
+                text=text,
+                chat_id=chat_id,
+                documento_id=documento.id,
+                recipient_empleado_id=approver.id,
+            ):
+                sent += 1
 
+    paid_at = getattr(documento, "pagado_en", None)
+    if copy_family is not None and paid_at is not None:
+        await publish_copies(
+            CopyEvent(copy_family, cast(UUID, documento.id), paid_at), originals
+        )
     return sent
 
 
@@ -1621,6 +1647,12 @@ async def notify_finance_when_odilon_approves(
             recipient_empleado_id=recipient.id,
         ):
             sent += 1
+    approved_at = getattr(documento, "aprobado_en", None)
+    if approved_at is not None:
+        await publish_copies(
+            CopyEvent("finance_odilon_approve", cast(UUID, documento.id), approved_at),
+            recipients,
+        )
     return sent
 
 

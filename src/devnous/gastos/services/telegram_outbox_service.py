@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, List, Optional, Sequence
+from typing import Any, Dict, List, Optional, Sequence, cast
 from uuid import UUID
 
 from sqlalchemy import and_, func, or_, select
@@ -14,11 +14,22 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from ..models import Adjunto, Documento, Empleado, TelegramNotificationOutbox
-from .telegram_notify import schedule_fire_and_forget, send_telegram_message
+from .telegram_informational_copies import (
+    COPY_HEADER,
+    COPY_TYPE,
+    audit_original_family,
+    rebuild_copy_text,
+)
+from .telegram_notify import (
+    TelegramDeliveryUncertain,
+    schedule_fire_and_forget,
+    send_telegram_message,
+)
 
 logger = logging.getLogger(__name__)
 
 NOTIFICATION_TYPE_LABELS: Dict[str, str] = {
+    COPY_TYPE: COPY_HEADER,
     "workflow_send_approver": "Nueva solicitud de aprobación",
     "budget_control_pending": "Control Presupuestal pendiente",
     "workflow_notification_monitor_alert": "Alerta monitor Telegram",
@@ -156,7 +167,7 @@ async def _mark_outbox_failed(
 
 def _outbox_now(notification_type: str) -> datetime:
     """Keep finance timestamps timezone-aware without changing other send paths."""
-    if notification_type == "finance_pending_payment":
+    if notification_type in {"finance_pending_payment", COPY_TYPE}:
         return datetime.now(timezone.utc)
     return datetime.utcnow()
 
@@ -443,11 +454,93 @@ async def recover_stale_finance_pending_notifications(
     return stats
 
 
+async def _lock_copy_entry(
+    session: AsyncSession, entry_id: UUID
+) -> TelegramNotificationOutbox | None:
+    result = await session.execute(
+        select(TelegramNotificationOutbox)
+        .where(
+            TelegramNotificationOutbox.id == entry_id,
+            TelegramNotificationOutbox.notification_type == COPY_TYPE,
+        )
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    return result.scalar_one_or_none()
+
+
+async def send_copy_outbox_entry(session: AsyncSession, entry_id: UUID) -> str:
+    """Claim once, then reauthorize immediately before the Telegram request."""
+    entry = await _lock_copy_entry(session, entry_id)
+    if entry is None:
+        await session.commit()
+        return "busy"
+    if entry.status == "failed":
+        if (
+            entry.next_retry_at is None
+            or _as_utc(cast(datetime, entry.next_retry_at)) > datetime.now(timezone.utc)
+            or entry.retry_count >= 1
+        ):
+            await session.commit()
+            return "skipped"
+        entry.retry_count = 1  # type: ignore[assignment]
+    elif entry.status != "pending":
+        outcome = "already_sent" if entry.status == "sent" else "skipped"
+        await session.commit()
+        return outcome
+
+    # A worker may die after Telegram accepts the send. Without a provider
+    # idempotency key, a claimed attempt with no outcome cannot be replayed.
+    await mark_outbox_entry(
+        session,
+        entry,
+        status="failed",
+        error_message="Resultado de entrega sin confirmar",
+    )
+    entry.next_retry_at = None  # type: ignore[assignment]
+    await session.commit()
+
+    entry = await _lock_copy_entry(session, entry_id)
+    if entry is None:
+        await session.commit()
+        return "busy"
+    reason = "Acceso o destino no vigente"
+    try:
+        async with session.begin_nested():
+            message = await rebuild_copy_text(session, entry)
+    except Exception:
+        message = None
+        reason = "No se pudo verificar el acceso"
+    if not message or not entry.telegram_chat_id:
+        await mark_outbox_entry(session, entry, status="skipped", error_message=reason)
+        await session.commit()
+        return "skipped"
+
+    try:
+        ok = await send_telegram_message(
+            int(entry.telegram_chat_id),
+            message,
+            parse_mode=None,
+            require_definitive_result=True,
+        )
+    except TelegramDeliveryUncertain:
+        await session.commit()
+        return "failed"
+    if ok:
+        await mark_outbox_entry(session, entry, status="sent")
+    else:
+        await _mark_outbox_failed(session, entry, "Telegram rechazó la entrega")
+    await session.commit()
+    return "sent" if ok else "failed"
+
+
 async def _send_outbox_entry(
     session: AsyncSession, entry: TelegramNotificationOutbox
 ) -> bool:
     if entry.notification_type == "finance_pending_payment":
         return await _send_finance_outbox_entry(session, entry.id) == "sent"
+    if entry.notification_type == COPY_TYPE:
+        return await send_copy_outbox_entry(session, cast(UUID, entry.id)) == "sent"
     text = await rebuild_outbox_message_text(session, entry)
     if not text:
         await _mark_outbox_failed(
@@ -497,6 +590,11 @@ async def _execute_outbox_retry(entry_id: UUID) -> None:
         entry = await session.get(TelegramNotificationOutbox, entry_id)
         if entry is None:
             return
+        if entry.notification_type == COPY_TYPE:
+            outcome = await send_copy_outbox_entry(session, cast(UUID, entry.id))
+            if outcome == "busy":
+                schedule_outbox_retry(entry_id)
+            return
         if entry.notification_type == "finance_pending_payment":
             outcome = await _send_finance_outbox_entry(session, entry.id, mode="retry")
             if outcome == "busy":
@@ -533,6 +631,9 @@ async def deliver_telegram_notification(
     notification/document/recipient key, a prior ``sent`` or ``pending`` row is
     reused instead of creating duplicates. Failed rows are retried in place.
     """
+    if notification_type == COPY_TYPE:
+        return False  # Copies require the typed context and guarded sender.
+    audit_original_family(notification_type, recipient_empleado_id)
     existing = await find_outbox_entry(
         session,
         notification_type=notification_type,
@@ -774,6 +875,9 @@ async def rebuild_outbox_message_text(
     entry: TelegramNotificationOutbox,
 ) -> Optional[str]:
     """Rebuild full Telegram body for a queued outbox row."""
+    if entry.notification_type == COPY_TYPE:
+        return await rebuild_copy_text(session, entry)
+
     from .documento_telegram import (
         build_documento_telegram_context,
         format_documento_resumen_es,
@@ -819,7 +923,15 @@ async def flush_pending_outbox_notifications(
     stmt = (
         select(TelegramNotificationOutbox)
         .where(
-            TelegramNotificationOutbox.status == "pending",
+            or_(
+                TelegramNotificationOutbox.status == "pending",
+                and_(
+                    TelegramNotificationOutbox.notification_type == COPY_TYPE,
+                    TelegramNotificationOutbox.status == "failed",
+                    TelegramNotificationOutbox.next_retry_at
+                    <= datetime.now(timezone.utc),
+                ),
+            ),
             TelegramNotificationOutbox.telegram_chat_id.isnot(None),
         )
         .order_by(TelegramNotificationOutbox.created_at.asc())
@@ -843,6 +955,12 @@ async def flush_pending_outbox_notifications(
     for entry in entries:
         if entry.notification_type == "finance_pending_payment":
             outcome = await _send_finance_outbox_entry(session, entry.id)
+            stats[outcome] += 1
+            if outcome in {"sent", "failed"}:
+                stats["attempted"] += 1
+            continue
+        if entry.notification_type == COPY_TYPE:
+            outcome = await send_copy_outbox_entry(session, cast(UUID, entry.id))
             stats[outcome] += 1
             if outcome in {"sent", "failed"}:
                 stats["attempted"] += 1

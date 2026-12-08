@@ -11,16 +11,26 @@ from __future__ import annotations
 import os
 import unicodedata
 from dataclasses import dataclass
-from datetime import datetime
-from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
-from typing import Any, Iterable, Literal
+from datetime import date, datetime, timezone
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
+from typing import Any, Iterable, Literal, cast
+from uuid import UUID
 
 from sqlalchemy import and_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..models import AmexCardAccount, Empleado, ExpenseReport
 from .amex_expense_service import FINANCE_AMEX_ROLES
-from .telegram_outbox_service import deliver_telegram_notification
+from .telegram_informational_copies import (
+    AMEX_EVENT,
+    SOURCE_EMPLOYEE,
+    CopyEvent,
+    activation_time,
+    audit_skip,
+    publish_copies,
+    utc,
+)
+from .telegram_outbox_service import deliver_telegram_notification, find_outbox_entry
 
 AMEX_VALIDATION_AUTHORIZER_MATCHERS = ("benjamin", "benjamín")
 AMEX_VALIDATION_AWARENESS_MATCHERS = (
@@ -128,9 +138,7 @@ async def build_amex_reconciliation_period_summary(
     ]
     if card_account is not None:
         conditions.append(ExpenseReport.ultimos_4_digitos == card_account.last4)
-    result = await session.execute(
-        select(ExpenseReport).where(and_(*conditions))
-    )
+    result = await session.execute(select(ExpenseReport).where(and_(*conditions)))
     expenses = list(result.scalars().all())
     total = Decimal("0.00")
     linked = Decimal("0.00")
@@ -213,7 +221,11 @@ def _card_label(summary: AmexReconciliationPeriodSummary) -> str:
     parts = [summary.card_label, summary.cardholder_key]
     label = " - ".join(str(part).strip() for part in parts if str(part or "").strip())
     if summary.card_last4:
-        label = f"{label} - ****{summary.card_last4}" if label else f"****{summary.card_last4}"
+        label = (
+            f"{label} - ****{summary.card_last4}"
+            if label
+            else f"****{summary.card_last4}"
+        )
     return label or "-"
 
 
@@ -265,6 +277,7 @@ async def notify_amex_reconciliation_validated(
         raise AmexReconciliationNotificationError(
             "Solo Finanzas, Admin o Superadmin puede validar conciliaciones AMEX."
         )
+    validated_at = datetime.now(timezone.utc)
     summary = await build_amex_reconciliation_period_summary(
         session,
         year=year,
@@ -285,6 +298,7 @@ async def notify_amex_reconciliation_validated(
     )
     delivered = 0
     skipped = 0
+    authorization_type = None
     for kind, recipients in (("authorization", authorizers), ("awareness", awareness)):
         header, body = build_amex_reconciliation_validation_message(
             summary=summary,
@@ -297,6 +311,8 @@ async def notify_amex_reconciliation_validated(
             kind=kind,
             card_last4=summary.card_last4,
         )
+        if kind == "authorization":
+            authorization_type = notification_type
         for recipient in recipients:
             ok = await deliver_telegram_notification(
                 session,
@@ -315,6 +331,40 @@ async def notify_amex_reconciliation_validated(
                 delivered += 1
             else:
                 skipped += 1
+    copy_start = activation_time()
+    if (
+        copy_start is not None
+        and validated_at >= copy_start
+        and authorization_type is not None
+        and any(recipient.id == SOURCE_EMPLOYEE for recipient in authorizers)
+    ):
+        if card_account is None:
+            audit_skip(AMEX_EVENT, "missing_stable_card")
+        else:
+            try:
+                async with session.begin_nested():
+                    original = await find_outbox_entry(
+                        session,
+                        notification_type=authorization_type,
+                        documento_id=None,
+                        recipient_empleado_id=SOURCE_EMPLOYEE,
+                    )
+                if original is None:
+                    audit_skip(AMEX_EVENT, "original_history_unavailable")
+                elif utc(cast(datetime, original.created_at)) < copy_start:
+                    audit_skip(AMEX_EVENT, "historical_validation")
+                else:
+                    await publish_copies(
+                        CopyEvent(
+                            AMEX_EVENT,
+                            cast(UUID, card_account.id),
+                            validated_at,
+                            date(year, month, 1),
+                        ),
+                        [*authorizers, *awareness],
+                    )
+            except Exception:
+                audit_skip(AMEX_EVENT, "original_history_unavailable")
     return AmexReconciliationNotificationResult(
         summary=summary,
         authorization_recipients=authorizers,

@@ -681,6 +681,8 @@ async def can_access_tool(
     empleado: Any,
     tool_key: str,
     action_key: str = "ver",
+    *,
+    fail_closed: bool = False,
 ) -> bool:
     if tool_key == "admin.proveedores" and can_read_supplier_catalog(empleado):
         # The mixed catalog carries customer, banking and management access.
@@ -700,6 +702,7 @@ async def can_access_tool(
         action_key=action,
         role_key=role,
         area_key=area,
+        fail_closed=fail_closed,
     )
     if specific is not None:
         return specific
@@ -710,6 +713,7 @@ async def can_access_tool(
             action_key="ver",
             role_key=role,
             area_key=area,
+            fail_closed=fail_closed,
         )
         if read_specific is not None:
             return read_specific
@@ -729,6 +733,8 @@ async def can_access_path(
     empleado: Any,
     path: str,
     method: str = "GET",
+    *,
+    fail_closed: bool = False,
 ) -> bool:
     if path == SUPPLIER_CATALOG_READ_PATH or path.startswith(
         f"{SUPPLIER_CATALOG_READ_PATH}/"
@@ -737,7 +743,9 @@ async def can_access_path(
     tool = path_to_tool(path)
     if tool is None:
         return True
-    return await can_access_tool(session, empleado, tool.key, action_for_method(method))
+    return await can_access_tool(
+        session, empleado, tool.key, action_for_method(method), fail_closed=fail_closed
+    )
 
 
 async def can_defer_path_authorization_to_route_guard(
