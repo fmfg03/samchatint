@@ -325,18 +325,33 @@ async def lock_cfdi_identity(session: AsyncSession, fiscal_uuid: str) -> None:
 
 
 async def creditor_1218_reserves_cfdi(session: AsyncSession, fiscal_uuid: str) -> bool:
-    """The owner migration is optional when the 1218 workflow is disabled."""
-    if session.get_bind().dialect.name != "postgresql" or not await session.scalar(
-        text("SELECT to_regclass('amex_direct_1218_decisions') IS NOT NULL")
-    ):
+    """Read the fiscal reservation even when corrections are disabled."""
+    if session.get_bind().dialect.name != "postgresql":
         return False
+    has_decisions, has_corrections = (
+        await session.execute(
+            text(
+                "SELECT to_regclass('amex_direct_1218_decisions') IS NOT NULL, "
+                "to_regclass('amex_direct_1218_correction_events') IS NOT NULL"
+            )
+        )
+    ).one()
+    if not has_decisions and not has_corrections:
+        return False
+    params = {"fiscal_uuid": normalize_cfdi_uuid_to_canonical(fiscal_uuid)}
+    if has_corrections:
+        return bool(
+            await session.scalar(
+                text("SELECT amex_direct_1218_reserves_cfdi(:fiscal_uuid)"), params
+            )
+        )
     return bool(
         await session.scalar(
             text("""
                 SELECT EXISTS (SELECT 1 FROM amex_direct_1218_decisions
                                WHERE fiscal_uuid = :fiscal_uuid AND proof->>'mode' = 'unposted')
             """),
-            {"fiscal_uuid": normalize_cfdi_uuid_to_canonical(fiscal_uuid)},
+            params,
         )
     )
 

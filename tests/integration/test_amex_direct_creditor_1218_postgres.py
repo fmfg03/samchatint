@@ -4,9 +4,11 @@ import asyncio
 import importlib.util
 import io
 import json
+import os
 from contextlib import asynccontextmanager
 from datetime import date, datetime
 from decimal import Decimal
+from hashlib import sha256
 from pathlib import Path
 from uuid import uuid4
 
@@ -17,6 +19,9 @@ from sqlalchemy import text
 
 from devnous.gastos import models
 from devnous.gastos.services import amex_direct_accounting_service as accounting
+from devnous.gastos.services import (
+    amex_direct_creditor_1218_correction_service as corrections,
+)
 from devnous.gastos.services import amex_direct_creditor_1218_service as service
 from devnous.gastos.services.amex_direct_common import DirectAccessError, DirectConflict
 from devnous.gastos.services.amex_direct_schema_service import (
@@ -27,6 +32,7 @@ from devnous.gastos.services.cfdi_expense_link_service import (
 )
 from devnous.gastos.services.cfdi_ingestion_service import (
     CFDIDuplicateLinkError,
+    creditor_1218_reserves_cfdi,
     find_blocking_cfdi_usage,
     ingest_cfdi_xml,
 )
@@ -43,6 +49,15 @@ direct_pg = fixtures.direct_pg
 ROOT = Path(__file__).resolve().parents[2]
 MIGRATION = ROOT / "database/migrations/20261207_amex_direct_creditor_1218.sql"
 ROLLBACK = ROOT / "database/migrations/20261207_amex_direct_creditor_1218_rollback.sql"
+CORRECTIONS = ROOT / "database/migrations/20261208_amex_direct_1218_corrections.sql"
+
+
+async def grant_correction_roles(pg, *memberships):
+    await pg.conn.executemany(
+        "INSERT INTO amex_direct_1218_correction_authority (actor_id, actor_role) "
+        "VALUES ($1, $2)",
+        memberships,
+    )
 
 
 async def configure(
@@ -185,6 +200,181 @@ async def unposted_confirmation(pg, params, *, status_factory=None):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("resolution", ["return", "replacement"])
+async def test_correction_service_resolves_only_after_finance_approval(
+    direct_pg, resolution
+):
+    pg = direct_pg
+    view, reviewer, invoice, _, _ = await configure(pg)
+    item = view.items[0]
+    await pg.conn.execute(CORRECTIONS.read_text())
+    supervisor = models.Empleado(
+        id=uuid4(), nombre="Synthetic supervisor", rol="finanzas", activo=True
+    )
+    async with pg.factory.begin() as session:
+        session.add(supervisor)
+    await grant_correction_roles(
+        pg,
+        (pg.actor.id, "sports"),
+        (reviewer.id, "p1218"),
+        (supervisor.id, "finance"),
+        (reviewer.id, "finance"),
+    )
+    policy = json.loads(os.environ[service.POLICY_ENV])
+    policy.update(
+        corrections_enabled=True,
+        correction_finance_actor_ids=[str(supervisor.id), str(reviewer.id)],
+    )
+    pg.monkeypatch.setenv(service.POLICY_ENV, json.dumps(policy))
+    send_args = dict(
+        actor_id=pg.actor.id,
+        import_id=view.statement.id,
+        item_ids=[item.id],
+        expected_versions={str(item.id): item.source_version},
+        expected_source_version=view.source_version,
+        reason="Envío sintético",
+        confirmed=True,
+        idempotency_key=uuid4(),
+    )
+    async with pg.factory.begin() as session:
+        admission = await inspect_amex_direct_schema(session)
+        assert admission["ready"], admission
+        [old_handoff] = await service.send(session, **send_args)
+    withdraw = dict(
+        actor_id=pg.actor.id,
+        import_id=view.statement.id,
+        item_id=item.id,
+        handoff_id=old_handoff,
+        action="withdraw_handoff",
+        expected_version=0,
+        idempotency_key=uuid4(),
+        reason="Retiro sintético",
+    )
+    async with pg.factory.begin() as session:
+        withdrawn = await corrections.mutate(session, **withdraw)
+        [handoff_id] = await service.send(
+            session, **(send_args | {"idempotency_key": uuid4()})
+        )
+        assert handoff_id != old_handoff
+        assert await corrections.mutate(session, **withdraw) == withdrawn
+        with pytest.raises(DirectConflict, match="correction_state_changed"):
+            await corrections.mutate(
+                session, **(withdraw | {"idempotency_key": uuid4()})
+            )
+    selection = dict(
+        actor_id=reviewer.id,
+        item_id=item.id,
+        fiscal_uuid=invoice.cfdi_uuid,
+        accounting_date=date(2026, 10, 31),
+        reason="Confirmación sintética",
+        mode="unposted",
+    )
+    await service.consult_status(
+        pg.factory,
+        actor_id=reviewer.id,
+        item_id=item.id,
+        fiscal_uuid=invoice.cfdi_uuid,
+        status_service=fixtures.owner.ObservedSAT(),
+    )
+    async with pg.factory.begin() as session:
+        first = await service.review(session, **selection)
+        current = await service.review(session, **selection)
+        assert first["confirm_key"] != current["confirm_key"]
+        assert not await creditor_1218_reserves_cfdi(session, invoice.cfdi_uuid)
+        with pytest.raises(DirectConflict, match="preview_changed"):
+            await service.review(session, **selection, confirm_key=first["confirm_key"])
+        original = await service.review(
+            session, **selection, confirm_key=current["confirm_key"]
+        )
+    request = dict(
+        actor_id=reviewer.id,
+        item_id=item.id,
+        handoff_id=handoff_id,
+        action=f"request_{resolution}",
+        expected_version=2,
+        reason="Corrección sintética",
+        idempotency_key=uuid4(),
+    )
+    async with pg.factory.begin() as session:
+        cut_before_request = await fixtures.owner._cut_args(pg, view)
+        if resolution == "replacement":
+            proposed = await corrections.preview_replacement(
+                session,
+                **(
+                    selection
+                    | {
+                        "accounting_date": date(2026, 10, 30),
+                        "reason": request["reason"],
+                    }
+                ),
+            )
+            request["candidate"] = proposed["candidate"]
+        opened = await corrections.mutate(session, **request)
+    blocked = await fixtures.owner._confirm(pg, cut_before_request)
+    assert blocked.status == "pending"
+    assert "creditor_1218_correction_open" in blocked.progress["exceptions"]
+    approval = dict(
+        item_id=item.id,
+        handoff_id=handoff_id,
+        action="approve",
+        expected_version=opened["version"],
+        request_id=opened["request_id"],
+        reason="Autorización sintética",
+        idempotency_key=uuid4(),
+        expected_external_fingerprint=sha256(b"[]").hexdigest(),
+    )
+    async with pg.factory.begin() as session:
+        with pytest.raises(DirectAccessError, match="self_approval"):
+            await corrections.mutate(session, actor_id=reviewer.id, **approval)
+        authorized = await corrections.mutate(
+            session, actor_id=supervisor.id, **approval
+        )
+        assert await creditor_1218_reserves_cfdi(session, invoice.cfdi_uuid)
+    execute = approval | {
+        "action": "execute",
+        "expected_version": authorized["version"],
+        "idempotency_key": uuid4(),
+        "expected_external_fingerprint": None,
+    }
+    async with pg.factory.begin() as session:
+        resolved = await corrections.mutate(session, actor_id=reviewer.id, **execute)
+        assert await creditor_1218_reserves_cfdi(session, invoice.cfdi_uuid) == (
+            resolution == "replacement"
+        )
+    async with pg.factory.begin() as session:
+        assert (
+            await corrections.mutate(session, actor_id=reviewer.id, **execute)
+            == resolved
+        )
+        history = await corrections.history(
+            session, actor_id=pg.actor.id, item_id=item.id, import_id=view.statement.id
+        )
+        assert all(event["proof"] is None for event in history)
+        assert {event["handoff_id"] for event in history} == {old_handoff, handoff_id}
+        assert original["decision_id"] is not None
+    if resolution == "return":
+        after = await fixtures.owner._confirm(pg, cut_before_request)
+        assert after.status == "pending"
+        async with pg.factory() as session:
+            assert not await service.load_handoffs(session, view.statement.id)
+        return
+    cut = await fixtures.owner._confirm(pg, await fixtures.owner._cut_args(pg, view))
+    assert cut.status == "recognized"
+    frozen = cut.cut.snapshot_json["partidas"][0]["creditor_1218_decision_id"]
+    assert frozen != str(original["decision_id"])
+    async with pg.factory.begin() as session:
+        _, filename = await service.export(
+            session, actor_id=reviewer.id, item_id=item.id
+        )
+        assert frozen in filename
+        assert await creditor_1218_reserves_cfdi(session, invoice.cfdi_uuid)
+        with pytest.raises(DirectConflict, match="independent_adjustment_required"):
+            await corrections.mutate(
+                session, **(request | {"idempotency_key": uuid4()})
+            )
+
+
+@pytest.mark.asyncio
 async def test_partial_guard_is_rejected_and_empty_schema_can_be_reversed(direct_pg):
     pg = direct_pg
     await configure(pg)
@@ -208,6 +398,65 @@ async def test_partial_guard_is_rejected_and_empty_schema_can_be_reversed(direct
         await pg.conn.fetchval("SELECT to_regclass('amex_direct_1218_decisions')")
         is None
     )
+
+
+@pytest.mark.asyncio
+async def test_correction_schema_refuses_a_weakened_execution_seal(direct_pg):
+    pg = direct_pg
+    await configure(pg)
+    await pg.conn.execute(CORRECTIONS.read_text())
+    await pg.conn.execute("""
+        DROP TRIGGER ad_1218_execution_seal ON amex_direct_1218_correction_events;
+        CREATE CONSTRAINT TRIGGER ad_1218_execution_seal
+        AFTER INSERT ON amex_direct_1218_correction_events
+        DEFERRABLE INITIALLY DEFERRED FOR EACH ROW
+        WHEN (false) EXECUTE FUNCTION amex_direct_1218_execution_seal();
+    """)
+    async with pg.factory() as session:
+        result = await inspect_amex_direct_schema(session)
+    assert not result["ready"]
+    assert (
+        "ad_1218_execution_seal: incompatible execution filter"
+        in result["schema_errors"]
+    )
+
+
+@pytest.mark.asyncio
+async def test_correction_schema_requires_append_only_runtime_grants(direct_pg):
+    pg = direct_pg
+    if not await pg.conn.fetchval(
+        "SELECT rolsuper FROM pg_roles WHERE rolname = current_user"
+    ):
+        pytest.skip("The runtime-role test needs a disposable role owner")
+    await configure(pg)
+    await pg.conn.execute(CORRECTIONS.read_text())
+    role = f"amex_corrections_runtime_{uuid4().hex}"
+    schema = await pg.conn.fetchval("SELECT current_schema()")
+    await pg.conn.execute(f"""
+        CREATE ROLE "{role}";
+        GRANT USAGE ON SCHEMA "{schema}" TO "{role}";
+        GRANT SELECT ON ALL TABLES IN SCHEMA "{schema}" TO "{role}";
+        GRANT INSERT ON amex_direct_1218_handoffs, amex_direct_1218_decisions,
+            amex_direct_1218_correction_events TO "{role}";
+    """)
+    try:
+        async with pg.factory.begin() as session:
+            await session.execute(text(f'SET LOCAL ROLE "{role}"'))
+            result = await inspect_amex_direct_schema(session)
+            assert result["ready"], result
+        await pg.conn.execute(f"""
+            GRANT UPDATE (reason) ON amex_direct_1218_correction_events TO "{role}"
+        """)
+        async with pg.factory.begin() as session:
+            await session.execute(text(f'SET LOCAL ROLE "{role}"'))
+            result = await inspect_amex_direct_schema(session)
+            assert not result["ready"]
+            assert (
+                "amex_direct_1218_correction_events: incompatible correction "
+                "runtime privileges"
+            ) in result["schema_errors"]
+    finally:
+        await pg.conn.execute(f'DROP OWNED BY "{role}"; DROP ROLE "{role}"')
 
 
 @pytest.mark.asyncio

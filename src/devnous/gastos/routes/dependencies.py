@@ -321,12 +321,15 @@ async def get_current_empleado(
     empleado.creditor_1218_visible = False
     try:
         if os.environ.get("AMEX_DIRECT_CREDITOR_1218_CONFIG"):
-            from ..services.amex_direct_creditor_1218_service import can_review
+            from ..services.amex_direct_creditor_1218_service import (
+                can_review,
+                can_supervise,
+            )
             from ..services.amex_expense_service import FINANCE_AMEX_ROLES
 
             empleado.creditor_1218_visible = (
                 _normalize_role(empleado.rol) in FINANCE_AMEX_ROLES
-                and can_review(empleado_id)
+                and (can_review(empleado_id) or can_supervise(empleado_id))
                 and await can_defer_path_authorization_to_route_guard(
                     session, empleado, CREDITOR_1218_INBOX_PATH, "GET"
                 )
