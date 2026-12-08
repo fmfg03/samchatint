@@ -209,6 +209,10 @@ async def validate_shared_cfdi_payment_amount(
     if fiscal_uuid:
         fiscal_uuid = normalize_cfdi_uuid_to_canonical(fiscal_uuid)
         await lock_cfdi_identity(session, fiscal_uuid)
+        if await creditor_1218_reserves_cfdi(session, fiscal_uuid):
+            raise SolicitudValidationError(
+                "duplicate_cfdi", CFDICreditor1218UsageConflict().message()
+            )
     await session.execute(
         text("SELECT pg_advisory_xact_lock(hashtext(:lock_key))"),
         {"lock_key": f"shared_cfdi_amount:{report_id or fiscal_uuid}"},
@@ -1246,6 +1250,10 @@ async def _validate_late_invoice_evidence(
                 "invalid_cfdi", "La factura debe contener un UUID válido."
             ) from exc
         await lock_cfdi_identity(session, fiscal_uuid)
+        if await creditor_1218_reserves_cfdi(session, fiscal_uuid):
+            raise SolicitudValidationError(
+                "duplicate_cfdi", CFDICreditor1218UsageConflict().message()
+            )
         invoice_kind = data.get("tipo_de_comprobante")
         if category == "cfdi_pdf" and not resolved.xml_text:
             # Text-only PDF extraction cannot establish invoice type. Its XML

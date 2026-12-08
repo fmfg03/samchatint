@@ -2910,3 +2910,277 @@ CREDITOR_1218_HELPERS = {
         "a18fb71c558870b8b79552aedc34e5e898110fc0d81bc4868628e9373b18641a",
     ),
 }
+
+# The corrections migration adds an event journal and makes exclusivity
+# effective rather than historical. Keep the #544 contract for installations
+# which have only the first owner migration.
+CORRECTION_TABLE = "amex_direct_1218_correction_events"
+CORRECTION_AUTHORITY_TABLE = "amex_direct_1218_correction_authority"
+CORRECTION_COLUMNS = {
+    (CORRECTION_AUTHORITY_TABLE, "actor_id"): ("uuid", True),
+    (CORRECTION_AUTHORITY_TABLE, "actor_role"): ("text", True),
+    (CORRECTION_TABLE, "id"): ("uuid", True),
+    (CORRECTION_TABLE, "request_id"): ("uuid", True),
+    (CORRECTION_TABLE, "handoff_id"): ("uuid", True),
+    (CORRECTION_TABLE, "previous_decision_id"): ("uuid", False),
+    (CORRECTION_TABLE, "replacement_decision_id"): ("uuid", False),
+    (CORRECTION_TABLE, "sequence"): ("bigint", True),
+    (CORRECTION_TABLE, "event_type"): ("text", True),
+    (CORRECTION_TABLE, "actor_id"): ("uuid", True),
+    (CORRECTION_TABLE, "actor_role"): ("text", True),
+    (CORRECTION_TABLE, "reason_code"): ("text", True),
+    (CORRECTION_TABLE, "reason"): ("text", True),
+    (CORRECTION_TABLE, "proof"): ("jsonb", True),
+    (CORRECTION_TABLE, "created_at"): ("timestamp with time zone", True),
+    (CORRECTION_TABLE, "idempotency_key"): ("uuid", True),
+    (CORRECTION_TABLE, "event_hash"): ("text", True),
+    ("amex_direct_1218_handoffs", "idempotency_key"): ("uuid", False),
+    ("amex_direct_1218_handoffs", "request_hash"): ("text", False),
+    ("amex_direct_1218_decisions", "replacement_request_id"): ("uuid", False),
+}
+CORRECTION_OBSOLETE_KEYS = {key for key in CREDITOR_1218_KEYS if key[1] == "u"}
+CORRECTION_KEYS = {
+    (CORRECTION_AUTHORITY_TABLE, "p", ("actor_id", "actor_role")),
+    (CORRECTION_TABLE, "p", ("id",)),
+    (CORRECTION_TABLE, "u", ("handoff_id", "sequence")),
+    (CORRECTION_TABLE, "u", ("actor_id", "idempotency_key")),
+    (CORRECTION_TABLE, "u", ("replacement_decision_id",)),
+    (
+        "amex_direct_1218_handoffs",
+        "u",
+        ("actor_id", "idempotency_key", "direct_item_id"),
+    ),
+    ("amex_direct_1218_decisions", "u", ("replacement_request_id",)),
+    *{
+        (table, "f", (field,), target, ("id",), "a")
+        for table, field, target in (
+            (CORRECTION_AUTHORITY_TABLE, "actor_id", "empleados"),
+            (CORRECTION_TABLE, "request_id", CORRECTION_TABLE),
+            (CORRECTION_TABLE, "handoff_id", "amex_direct_1218_handoffs"),
+            (CORRECTION_TABLE, "previous_decision_id", "amex_direct_1218_decisions"),
+            (CORRECTION_TABLE, "replacement_decision_id", "amex_direct_1218_decisions"),
+            (CORRECTION_TABLE, "actor_id", "empleados"),
+            ("amex_direct_1218_decisions", "replacement_request_id", CORRECTION_TABLE),
+        )
+    },
+}
+CORRECTION_TRIGGERS = {
+    "ad_1218_approval_fiscal_owner": (
+        "aprobaciones",
+        "amex_direct_1218_approval_fiscal_guard",
+        23,
+        False,
+        False,
+    ),
+    "ad_1218_coi_fiscal_lock": (
+        "accounting_polizas",
+        "amex_direct_1218_coi_fiscal_lock",
+        31,
+        False,
+        False,
+    ),
+    "ad_1218_coi_import_fiscal_lock": (
+        "accounting_import_runs",
+        "amex_direct_1218_coi_fiscal_lock",
+        27,
+        False,
+        False,
+    ),
+    "ad_1218_coi_line_fiscal_lock": (
+        "accounting_poliza_lines",
+        "amex_direct_1218_coi_fiscal_lock",
+        31,
+        False,
+        False,
+    ),
+    "ad_1218_correction_immutable": (
+        "amex_direct_1218_correction_events",
+        "amex_direct_immutable",
+        58,
+        False,
+        False,
+    ),
+    "ad_1218_correction_insert": (
+        "amex_direct_1218_correction_events",
+        "amex_direct_1218_correction_guard",
+        7,
+        False,
+        False,
+    ),
+    "ad_1218_cut_order": (
+        "amex_direct_accounting_cuts",
+        "amex_direct_1218_cut_order",
+        7,
+        False,
+        False,
+    ),
+    "ad_1218_execution_seal": (
+        "amex_direct_1218_correction_events",
+        "amex_direct_1218_execution_seal",
+        5,
+        True,
+        True,
+    ),
+    "ad_1218_invoice_fiscal": (
+        "cfdi_reports",
+        "amex_direct_1218_invoice_fiscal_guard",
+        19,
+        False,
+        False,
+    ),
+    "ad_1218_replacement_seal": (
+        "amex_direct_1218_decisions",
+        "amex_direct_1218_replacement_seal",
+        5,
+        True,
+        True,
+    ),
+    "ad_1218_sat_fiscal_lock": (
+        "amex_cfdi_status_receipts",
+        "amex_direct_1218_sat_fiscal_lock",
+        7,
+        False,
+        False,
+    ),
+}
+CORRECTION_TRIGGER_COLUMNS = {
+    "ad_1218_approval_fiscal_owner": (
+        "accion",
+        "comentario",
+        "entidad_id",
+        "tipo_entidad",
+    ),
+    "ad_1218_invoice_fiscal": (
+        "cfdi_uuid",
+        "emisor_rfc",
+        "moneda",
+        "origen",
+        "receptor_rfc",
+        "tipo_de_comprobante",
+        "total",
+        "xml_parsed",
+        "xml_raw",
+    ),
+}
+CORRECTION_FUNCTION_HASHES = {
+    "amex_direct_1218_approval_fiscal_guard": "4d738cfad4bc134118beb48e7993df4a9f15519d5bcb8c6f3a355bbbf1e0fba0",
+    "amex_direct_1218_coi_fiscal_lock": "414c80b8164cf1296ffaac50dfed5b2d71f75f2cf79e27034a32c212aa403f16",
+    "amex_direct_1218_correction_guard": "01f584dd2fb34a288a5a875cab893919572756b56b4ab829e46c781ff9eb1d58",
+    "amex_direct_1218_cut_order": "5e19b81bfcc165a90ebb5ecd962f78468a3ae92c2af5facf6613a4d457e1482e",
+    "amex_direct_1218_decision_guard": "c0ab75c83a308c6507a1beedf3f7fb5bccf72c2ffe50980506c90484ab49cf98",
+    "amex_direct_1218_execution_seal": "74ea7833057ca4cde1b9d7570814dc466d1a339ed4a65d6f6c222f1c99ea42da",
+    "amex_direct_1218_fiscal_owner_guard": "d11d3c10debcde76bfb25205cbba44ef17775b8e23f488080dbdfe66aa051db8",
+    "amex_direct_1218_handoff_guard": "bee012478423753f5ff88532fe8d7d849aaa507fde17a31ccc0d4bf4ceb2c510",
+    "amex_direct_1218_invoice_fiscal_guard": "f2ccc1ba9f3b48576f4e78c1e09d2793ceb3bea3224d10b3ad63cb697eb4f529",
+    "amex_direct_1218_projection_guard": "d7bb4f189597e7682358e0104c8c3ad5a1d7dd1a53565a048d975a3b4e082901",
+    "amex_direct_1218_replacement_seal": "3da230ed9664ef18d4c2253b2ff2c403b8c502b4d819f4dca2a2cab44de2ecbb",
+    "amex_direct_1218_sat_fiscal_lock": "4e4deccf7176c37b8f652f4f9d2d2dab0a29e297644d2d51452d1f0ee4848ca3",
+}
+CORRECTION_HELPERS = {
+    "amex_direct_1218_assert_fiscal": (
+        "amex_direct_1218_handoffs amex_direct_1218_decisions",
+        "1853dfc68c206bfa00970dc4740ad206988c98313c6bcf8b0744f1ee2ddaed2c",
+    ),
+    "amex_direct_1218_check_cut": (
+        "uuid",
+        "752a3e87c4cce37f4866bd165214c41c72f7405734e15a72bb2653ecc2dc752c",
+    ),
+    "amex_direct_1218_check_membership": (
+        "amex_direct_cut_items",
+        "6490f6b9504fb99480cb7af607a1a808203fbfa8ea334f93e587a970b163e617",
+    ),
+    "amex_direct_1218_external_fingerprint": (
+        "amex_direct_1218_decisions",
+        "3fd8242cd211b5c428402202565228deca982cf1496811090e9334ed223e153b",
+    ),
+    "amex_direct_1218_external_journals": (
+        "amex_direct_1218_decisions",
+        "dc34cb7d46650b61e1992e14e5144608fea8842b842007ba41950844fa8162b7",
+    ),
+    "amex_direct_1218_require_current_snapshot": (
+        "",
+        "7a3034c0d20cf1629b9cbd54d9c84992970f2f5bc1963d7e2894b4b608e8af92",
+    ),
+    "amex_direct_1218_reserves_cfdi": (
+        "text",
+        "4cfc4f83b68220660caf00849dee94f37440b626626bc5cd62a03b1dcba597fa",
+    ),
+}
+CORRECTION_VIEW_HASHES = {
+    "amex_direct_1218_active_handoffs": "41e1477f92cc1f6b01ef54c59e10a3daa435cb0c10990b1a0d69f367d5a54658",
+    "amex_direct_1218_decision_state": "9e225016a833e74c627a3863dbe62a36bcef56983b29cafe63d400a8728420f3",
+    "amex_direct_1218_effective_decisions": "6d515ae9354f737c6ca8db887e005fc7dcb67d5bd8b2cadbcf38e6e53552ac78",
+    "amex_direct_1218_effective_state": "60f1077e5795c04d3429b2d647fe82b0b09881455764964bd9ab3fe0fd516a38",
+}
+CORRECTION_CHECK_HASHES = {
+    (
+        "amex_direct_1218_correction_authority",
+        "amex_direct_1218_correction_authority_actor_role_check",
+    ): "31286eb6ef44c46c20506e9f060cc80322ceafc9af6e48d014b08e80df713254",
+    (
+        "amex_direct_1218_correction_events",
+        "amex_direct_1218_correction_events_actor_role_check",
+    ): "31286eb6ef44c46c20506e9f060cc80322ceafc9af6e48d014b08e80df713254",
+    (
+        "amex_direct_1218_correction_events",
+        "amex_direct_1218_correction_events_check",
+    ): "60ddcab8e3abd2aa05e89bb1a94f5908bfc63db14320d66616b747b822702350",
+    (
+        "amex_direct_1218_correction_events",
+        "amex_direct_1218_correction_events_check1",
+    ): "41cfd5c877fb5dd942371a024b57ca0bfcde6f6046a36fa37515309d295ae29b",
+    (
+        "amex_direct_1218_correction_events",
+        "amex_direct_1218_correction_events_check2",
+    ): "b59454ad3804702c92579e3d5cc607b9c5c055637d1deb86a4f06afdf570c047",
+    (
+        "amex_direct_1218_correction_events",
+        "amex_direct_1218_correction_events_event_hash_check",
+    ): "9622a191ba10ac54088235606d62da01b82b6cdaf2c4abdd75a74c4a2ab9433d",
+    (
+        "amex_direct_1218_correction_events",
+        "amex_direct_1218_correction_events_event_type_check",
+    ): "5808c31a140a499aaaaa7db73a6fc045f9005f9f76329b498398e0e34f0914c5",
+    (
+        "amex_direct_1218_correction_events",
+        "amex_direct_1218_correction_events_proof_check",
+    ): "df9be2ebc2b5812a3feea3915d79adf97fcc9086bd5a3c43e22151f87963fbd8",
+    (
+        "amex_direct_1218_correction_events",
+        "amex_direct_1218_correction_events_reason_check",
+    ): "981a500cdaebf05f5bdb4f630dcef71225cb48dbb6f5d2a4bfd8347e117cc18d",
+    (
+        "amex_direct_1218_correction_events",
+        "amex_direct_1218_correction_events_reason_code_check",
+    ): "34ed739cdcf22656662d5555a3b400cc7587ec2fd8fdf98f81caccfe837269ab",
+    (
+        "amex_direct_1218_correction_events",
+        "amex_direct_1218_correction_events_sequence_check",
+    ): "20de3c26974b5d887111f9e1b56673fe809142ab14a6a82419d392363c7ccdc7",
+    (
+        "amex_direct_1218_handoffs",
+        "ad_1218_send_request",
+    ): "584682fd7a5272a7b32a8dcdbbe0a547ecfffe69260c0b0fd4081905659dc1fc",
+}
+CORRECTION_INDEXES = {
+    "ux_ad_1218_end_decision": (
+        "amex_direct_1218_correction_events",
+        "CREATE UNIQUE INDEX ux_ad_1218_end_decision ON "
+        "amex_direct_1218_correction_events USING btree "
+        "(previous_decision_id) WHERE (event_type = ANY "
+        "(ARRAY['return_executed'::text, 'replacement_executed'::text]))",
+    ),
+    "ux_ad_1218_end_handoff": (
+        "amex_direct_1218_correction_events",
+        "CREATE UNIQUE INDEX ux_ad_1218_end_handoff ON "
+        "amex_direct_1218_correction_events USING btree (handoff_id) WHERE "
+        "(event_type = ANY (ARRAY['pending_returned'::text, "
+        "'pending_withdrawn'::text, 'return_executed'::text]))",
+    ),
+    "ux_ad_1218_initial_decision": (
+        "amex_direct_1218_decisions",
+        "CREATE UNIQUE INDEX ux_ad_1218_initial_decision ON "
+        "amex_direct_1218_decisions USING btree (handoff_id) WHERE "
+        "(replacement_request_id IS NULL)",
+    ),
+}

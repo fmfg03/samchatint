@@ -71,8 +71,12 @@ def posted_source(monkeypatch):
         liability_cuenta_contable_id=liability.id,
         __table__=SimpleNamespace(columns=()),
     )
-    decision = SimpleNamespace(id=uuid4(), sports_receivable_account_id=debtor_id)
-    handoff = SimpleNamespace(id=uuid4(), decision=decision)
+    decision = SimpleNamespace(
+        id=uuid4(), sports_receivable_account_id=debtor_id, fiscal_uuid=str(uuid4())
+    )
+    handoff = SimpleNamespace(
+        id=uuid4(), decision=decision, effective_state="confirmed_1218"
+    )
     metadata = {
         "coverage_kind": "creditor_1218",
         "direct_item_id": str(item.id),
@@ -105,6 +109,7 @@ def posted_source(monkeypatch):
         "load_decision_heads": {},
         "load_account_treatment_heads": {},
         "load_handoffs": {item.id: handoff},
+        "lock_cfdi_identity": None,
         "load_expenses": [expense],
         "selected_origin": None,
         "covered_source_proof": None,
@@ -156,6 +161,7 @@ async def test_cut_waits_for_1218_then_previews_without_budget(posted_source):
     setup = posted_source
     setup.session.execute.return_value = unrecognized_result(setup.expense)
     setup.handoff.decision = None
+    setup.handoff.effective_state = "pending_1218"
     pending = await accounting.preview_direct_accounting(setup.session, **setup.params)
     assert pending.status == "pending"
     assert pending.reason == "creditor_1218_review_required"
@@ -164,6 +170,7 @@ async def test_cut_waits_for_1218_then_previews_without_budget(posted_source):
     accounting.sports_posting.assert_not_awaited()
 
     setup.handoff.decision = setup.decision
+    setup.handoff.effective_state = "confirmed_1218"
     ready = await accounting.preview_direct_accounting(setup.session, **setup.params)
     assert ready.status == "ready"
     assert ready.source_key != pending.source_key
@@ -274,7 +281,7 @@ async def test_confirmation_records_sports_consumption_and_frozen_export(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("handoff_schema", [False, True])
+@pytest.mark.parametrize("handoff_schema", [None, "v1", "v2"])
 async def test_budget_excludes_handoffs_when_schema_is_installed(
     monkeypatch, handoff_schema
 ):
@@ -291,8 +298,11 @@ async def test_budget_excludes_handoffs_when_schema_is_installed(
     query = str(session.execute.await_args.args[0])
     if handoff_schema:
         assert "NOT (EXISTS" in query
-        assert (
-            "amex_direct_1218_handoffs.direct_item_id = amex_direct_items.id" in query
+        prefix = (
+            "amex_direct_1218_active_handoffs"
+            if handoff_schema == "v2"
+            else "amex_direct_1218_handoffs"
         )
+        assert f"{prefix}.direct_item_id = amex_direct_items.id" in query
     else:
         assert "amex_direct_1218_handoffs" not in query

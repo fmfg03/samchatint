@@ -41,6 +41,7 @@ from .amex_direct_effective_source_service import (
 from .amex_direct_no_cfdi_service import active_decision, load_decision_heads
 from .cfdi_expense_link_service import link_expense_to_cfdi_if_manual_uuid_set
 from .cfdi_ingestion_service import (
+    creditor_1218_reserves_cfdi,
     find_blocking_cfdi_usage,
     lock_cfdi_identity,
     validate_cfdi_material_identity,
@@ -245,7 +246,7 @@ async def _available(
     if not shared and await find_blocking_cfdi_usage(session, cfdi.id):
         return False
     if shared:
-        return True  # Actual amount/late-evidence guards run in the canonical owner.
+        return not await creditor_1218_reserves_cfdi(session, cfdi.cfdi_uuid)
     uses = (
         await session.execute(
             select(ExpenseReport.id)
