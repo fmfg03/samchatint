@@ -490,6 +490,9 @@ from .block_messages import (
 )
 from .admin_amex_accounting_routes import router as amex_accounting_router
 from .admin_amex_statement_routes import router as amex_statement_router
+from .payroll_coi_routes import register_payroll_coi_routes
+from ..services.payroll_coi_identity import ORIGIN as PAYROLL_COI_ORIGIN
+from ..services.payroll_coi_identity import PayrollCoiConflict
 from ..services.amex_attention_policy import load_amex_attention_context
 from ..services.amex_statement_import_service import (
     StatementValidationError,
@@ -2305,6 +2308,7 @@ def _payroll_subnav(active: str) -> str:
         ("/admin/nomina/incidencias", "Incidencias", "incidencias"),
         ("/admin/nomina/prenomina", "Prenómina", "prenomina"),
         ("/admin/nomina/carga-importes", "Carga de importes", "carga-importes"),
+        ("/admin/nomina/polizas-coi", "Pólizas COI", "polizas-coi"),
         ("/admin/nomina/beneficios", "Beneficios", "beneficios"),
         ("/admin/nomina/cuentas", "Cuentas", "cuentas"),
         ("/admin/nomina/cfdi", "CFDI SAT", "cfdi"),
@@ -7308,13 +7312,48 @@ async def contabilidad_coi_poliza_detail(
     if poliza is None:
         raise HTTPException(status_code=404, detail="No existe esa póliza COI.")
 
-    cuentas = (
-        await session.execute(
-            select(CuentaContable)
-            .where(CuentaContable.activo == True)
-            .order_by(CuentaContable.codigo.asc())
+    payroll_read_only = poliza.origen == PAYROLL_COI_ORIGIN
+    cuentas = []
+    if not payroll_read_only:
+        cuentas = (
+            await session.execute(
+                select(CuentaContable)
+                .where(CuentaContable.activo.is_(True))
+                .order_by(CuentaContable.codigo.asc())
+            )
+        ).scalars().all()
+
+    def account_mapping_form(line: AccountingPolizaLine) -> str:
+        if payroll_read_only:
+            return (
+                '<a href="/admin/nomina/polizas-coi">'
+                'Consultar recibo en Nómina</a>'
+            )
+        options = "".join(
+            f'<option value="{cuenta.id}" '
+            f'{"selected" if line.cuenta_contable_id == cuenta.id else ""}>'
+            f'{escape(cuenta.codigo)} · {escape(cuenta.nombre)}</option>'
+            for cuenta in cuentas
         )
-    ).scalars().all()
+        return f"""
+                <form method="POST"
+                  action="/admin/contabilidad/coi/lineas/{line.id}/cuenta"
+                  style="display:grid;grid-template-columns:1fr auto;gap:8px;align-items:end;">
+                    <input type="hidden" name="redirect_to"
+                      value="/admin/contabilidad/coi/{poliza.id}">
+                    <div>
+                        <select name="cuenta_contable_id" required>
+                            <option value="">Selecciona cuenta</option>
+                            {options}
+                        </select>
+                        <label style="display:block;margin-top:6px;font-size:12px;color:#6b7280;">
+                          <input type="checkbox" name="apply_same_code" value="1">
+                          aplicar al mismo código en histórico
+                        </label>
+                    </div>
+                    <div><button type="submit" class="button">Guardar</button></div>
+                </form>
+        """
 
     total_debe = sum(float(line.debe or 0) for line in poliza.lines)
     total_haber = sum(float(line.haber or 0) for line in poliza.lines)
@@ -7329,17 +7368,7 @@ async def contabilidad_coi_poliza_detail(
             <td>{format_currency(float(line.debe or 0))}</td>
             <td>{format_currency(float(line.haber or 0))}</td>
             <td style="min-width:330px;">
-                <form method="POST" action="/admin/contabilidad/coi/lineas/{line.id}/cuenta" style="display:grid;grid-template-columns:1fr auto;gap:8px;align-items:end;">
-                    <input type="hidden" name="redirect_to" value="/admin/contabilidad/coi/{poliza.id}">
-                    <div>
-                        <select name="cuenta_contable_id" required>
-                            <option value="">Selecciona cuenta</option>
-                            {"".join(f'<option value="{cuenta.id}" {"selected" if line.cuenta_contable_id == cuenta.id else ""}>{escape(cuenta.codigo)} · {escape(cuenta.nombre)}</option>' for cuenta in cuentas)}
-                        </select>
-                        <label style="display:block;margin-top:6px;font-size:12px;color:#6b7280;"><input type="checkbox" name="apply_same_code" value="1"> aplicar al mismo código en histórico</label>
-                    </div>
-                    <div><button type="submit" class="button">Guardar</button></div>
-                </form>
+                {account_mapping_form(line)}
             </td>
         </tr>
         """
@@ -8295,6 +8324,13 @@ async def contabilidad_coi_line_set_account(
     ).scalar_one_or_none()
     if line is None:
         raise HTTPException(status_code=404, detail="No existe esa partida contable.")
+    if line.poliza and line.poliza.origen == PAYROLL_COI_ORIGIN:
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                "Consulta el recibo en Nómina → Pólizas COI para conciliar este movimiento."
+            ),
+        )
     if line.poliza and line.poliza.fecha_poliza:
         guard = await _ensure_accounting_period_open(
             session,
@@ -8332,7 +8368,15 @@ async def contabilidad_coi_line_set_account(
     if _truthy_form(apply_same_code):
         same_code_lines = (
             await session.execute(
-                select(AccountingPolizaLine).where(AccountingPolizaLine.cuenta_codigo == line.cuenta_codigo)
+                select(AccountingPolizaLine)
+                .join(
+                    AccountingPoliza,
+                    AccountingPoliza.id == AccountingPolizaLine.poliza_id,
+                )
+                .where(
+                    AccountingPolizaLine.cuenta_codigo == line.cuenta_codigo,
+                    AccountingPoliza.origen.is_distinct_from(PAYROLL_COI_ORIGIN),
+                )
             )
         ).scalars().all()
         for item in same_code_lines:
@@ -9262,6 +9306,7 @@ async def contabilidad_reclasificacion_view(
                     AccountingPoliza.fecha_poliza >= start_dt,
                     AccountingPoliza.fecha_poliza < end_dt,
                     AccountingPolizaLine.cuenta_codigo == selected_code,
+                    AccountingPoliza.origen.is_distinct_from(PAYROLL_COI_ORIGIN),
                 )
                 .order_by(AccountingPoliza.fecha_poliza.asc(), AccountingPoliza.numero_poliza.asc(), AccountingPolizaLine.line_no.asc())
             )
@@ -9443,6 +9488,7 @@ async def contabilidad_reclasificacion_apply(
                 AccountingPoliza.fecha_poliza >= start_dt,
                 AccountingPoliza.fecha_poliza < end_dt,
                 AccountingPolizaLine.cuenta_codigo == selected_code,
+                AccountingPoliza.origen.is_distinct_from(PAYROLL_COI_ORIGIN),
             )
         )
     ).scalars().all()
@@ -10678,14 +10724,24 @@ async def nomina_prenomina_generar_poliza(
             url="/admin/nomina/prenomina?period_id=" + quote(str(period_id)) + "&error_msg=" + quote("No se pudo generar la póliza. Faltan mappings para: " + ", ".join(missing_labels)),
             status_code=303,
         )
-    result = await generate_accounting_policy_for_run(
-        session,
-        run_id=run_id,
-        created_by_empleado_id=current_empleado.id,
-    )
     period_id = (
         await session.execute(select(PayrollRun.period_id).where(PayrollRun.id == run_id))
     ).scalar_one()
+    try:
+        result = await generate_accounting_policy_for_run(
+            session,
+            run_id=run_id,
+            created_by_empleado_id=current_empleado.id,
+        )
+    except PayrollCoiConflict as exc:
+        await session.rollback()
+        return RedirectResponse(
+            "/admin/nomina/prenomina?period_id="
+            + quote(str(period_id))
+            + "&error_msg="
+            + quote(str(exc)),
+            status_code=303,
+        )
     query = (
         "&success_msg="
         + quote(
@@ -47492,3 +47548,11 @@ async def descargar_reembolso_adjunto(
 from .supplier_advance_routes import router as supplier_advance_router
 
 router.include_router(supplier_advance_router)
+
+
+register_payroll_coi_routes(
+    router,
+    get_session=get_db_session,
+    render_navigation=lambda employee: render_top_navigation(employee, "nomina"),
+    render_subnavigation=_payroll_subnav,
+)

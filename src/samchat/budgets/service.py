@@ -7575,6 +7575,8 @@ def budget_movement_key(movement: dict[str, Any]) -> str:
     """Identify a posting or expense without merging report concepts."""
     accounting_line_id = _safe_str(movement.get("accounting_line_id"))
     if accounting_line_id:
+        if movement.get("source_kind") == "payroll_coi_fast_track":
+            return f"payroll_coi:{accounting_line_id}"
         return f"accounting:{accounting_line_id}"
     expense_id = _safe_str(movement.get("expense_id"))
     if expense_id:
@@ -7856,6 +7858,8 @@ async def assign_budget_movement_to_line(
     clean_key = _safe_str(movement_key)
     if not clean_key or ":" not in clean_key:
         raise ValueError("Budget movement key is required")
+    if clean_key.startswith("payroll_coi:"):
+        raise ValueError("La póliza COI requiere su propia constancia presupuestal")
     if source_kind not in {None, "amex_direct"}:
         raise ValueError("Unsupported budget movement source")
     if source_kind == "amex_direct" and ensure_schema:
@@ -8077,6 +8081,13 @@ def _project_explicit_movement_assignments(
     confirmed: dict[str, str],
 ) -> None:
     """Pure canonical projection, shared with read-only reconciliation previews."""
+    # Payroll has its own verified constancia. Its assignment must not turn off
+    # the existing concept fallback for unrelated movements of the same concept.
+    assignment_rows = [
+        row
+        for row in assignment_rows
+        if not _safe_str(row["movement_key"]).startswith("payroll_coi:")
+    ]
     assignments = {_safe_str(row["movement_key"]): row for row in assignment_rows}
     activated_concepts = {
         _safe_str(row["budget_concept_id"]) for row in assignment_rows
@@ -8103,6 +8114,14 @@ def _project_explicit_movement_assignments(
             values["real_expense_cash"] = 0.0
             values["committed_unpaid"] = 0.0
     for movement in movements:
+        if movement.get("source_kind") == "payroll_coi_fast_track":
+            _merge_monthly_actual(
+                store,
+                concept_key=movement["budget_line_id"],
+                month_number=movement["month_number"],
+                real_expense_cash=_safe_decimal(movement["amount"]),
+            )
+            continue
         concept_id = _safe_str(movement.get("concept_key"))
         movement_key = budget_movement_key(movement)
         # Old document-level assignments remain valid for their own concept.
@@ -8163,12 +8182,16 @@ async def _apply_explicit_movement_assignments(
     budget_version_id: str,
     movements: list[dict[str, Any]],
     store: dict[str, dict[int, dict[str, float]]],
-) -> None:
+) -> bool:
     """Attach movements to lines with the unchanged canonical projection."""
     context = await _movement_assignment_projection_context(
         session, budget_version_id=budget_version_id, movements=movements
     )
     _project_explicit_movement_assignments(movements=movements, store=store, **context)
+    return any(
+        _safe_str(row["movement_key"]).startswith("payroll_coi:")
+        for row in context["assignment_rows"]
+    )
 
 
 async def list_monthly_plan_for_lines(
@@ -8787,6 +8810,7 @@ async def build_budget_actuals_snapshot(
                         JOIN accounting_polizas ap ON ap.id = apl.poliza_id
                         WHERE EXTRACT(YEAR FROM ap.fecha_poliza)::int = :edition_year
                           AND apl.cuenta_codigo ~ :result_account_pattern
+                          AND COALESCE(ap.origen, '') <> 'payroll_coi_fast_track'
                     ), candidate_polizas AS (
                         SELECT DISTINCT poliza_id
                         FROM candidate_lines
@@ -9607,12 +9631,32 @@ async def build_budget_actuals_snapshot(
         store=store,
     )
 
-    await _apply_explicit_movement_assignments(
+    has_payroll_assignment = await _apply_explicit_movement_assignments(
         session,
         budget_version_id=version_id,
         movements=movements,
         store=store,
     )
+    if has_payroll_assignment:
+        from .payroll_coi import load_applied_payroll_movements
+
+        for movement in await load_applied_payroll_movements(
+            session,
+            edition_year=edition_year,
+            version_id=version_id,
+            tournament_id=tournament_id,
+            tournament_scope_requested=tournament_scope_requested,
+            aliases=aliases,
+            alias_patterns=alias_patterns,
+            phase_filter=clean_phase,
+        ):
+            movements.append(movement)
+            _merge_monthly_actual(
+                store,
+                concept_key=movement["budget_line_id"],
+                month_number=movement["month_number"],
+                real_expense_cash=_safe_decimal(movement["amount"]),
+            )
 
     concept_ids = sorted(
         {

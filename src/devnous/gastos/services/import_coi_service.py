@@ -24,8 +24,6 @@ from typing import Any, Dict, List, Optional
 from uuid import uuid4
 
 from openpyxl import load_workbook
-
-logger = logging.getLogger(__name__)
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -34,6 +32,7 @@ from .cfdi_expense_link_service import (
     find_cfdi_report_by_fiscal_uuid,
     normalize_cfdi_uuid_to_canonical,
 )
+from .payroll_coi_identity import guard_legacy_coi_posting, legacy_movement_digest
 from ..models import (
     AccountingImportRun,
     AccountingPoliza,
@@ -41,6 +40,8 @@ from ..models import (
     CFDIReport,
     CuentaContable,
 )
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass
@@ -227,6 +228,23 @@ async def import_coi_workbook(
 ) -> Dict[str, Any]:
     polizas = parse_coi_workbook(filename, contents)
     file_sha = hashlib.sha256(contents).hexdigest()
+
+    await guard_legacy_coi_posting(
+        session,
+        file_sha256=file_sha,
+        candidates=(
+            (
+                poliza.descripcion_raw,
+                poliza.numero_poliza,
+                poliza.fecha_poliza.date() if poliza.fecha_poliza else None,
+                legacy_movement_digest(
+                    (line.cuenta_codigo, line.concepto, line.debe, line.haber)
+                    for line in poliza.lines
+                ),
+            )
+            for poliza in polizas
+        ),
+    )
 
     run = AccountingImportRun(
         id=uuid4(),

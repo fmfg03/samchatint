@@ -92,6 +92,7 @@ from ..services.documento_semantics import (
     effective_document_beneficiary_name,
 )
 from ..services.import_coi_service import import_coi_workbook
+from ..services.payroll_coi_identity import PayrollCoiConflict
 from ..services.import_proveedores_service import (
     parse_proveedores_clientes_upload,
     proveedor_match_key,
@@ -20023,6 +20024,11 @@ async def carga_masiva_coi_post(
         return RedirectResponse(
             url=f"/admin/contabilidad/coi/carga-masiva?success_msg={quote(summary_msg)}",
             status_code=303,
+        )
+    except PayrollCoiConflict as exc:
+        await session.rollback()
+        return _redirect_with_error_message(
+            "/admin/contabilidad/coi/carga-masiva", str(exc)
         )
     except Exception as exc:
         await session.rollback()
