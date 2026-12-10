@@ -29,6 +29,15 @@ ACTION_KEYS = (
     "administrar",
 )
 NON_CONFIGURABLE_GATEWAY_TOOL_KEYS = frozenset({"panel.home"})
+SUPPLIER_CATALOG_ADMIN_PATH = "/admin/proveedores-clientes"
+SUPPLIER_CATALOG_READ_PATH = f"{SUPPLIER_CATALOG_ADMIN_PATH}/consulta"
+SUPPLIER_CATALOG_READER_IDS = frozenset(
+    {
+        "6380f16d-2b89-491c-8457-c5b80c319a0f",  # Benjamín
+        "723ae3e1-4329-4e48-8662-f9d9d0753cca",  # Luis Ángel
+        "d87a03c1-7023-4b25-9867-2e2e8301e2aa",  # Daniel Dominguez Sanchez
+    }
+)
 
 
 class AccessControlLookupError(RuntimeError):
@@ -289,7 +298,7 @@ ACCESS_TOOLS: tuple[AccessTool, ...] = (
         "Proveedores y clientes",
         "Admin",
         "Catálogo de proveedores y clientes.",
-        ("/admin/proveedores-clientes",),
+        (SUPPLIER_CATALOG_ADMIN_PATH,),
         ADMIN_ROLES,
         ("ver", "crear", "editar"),
     ),
@@ -526,6 +535,21 @@ def is_catalog_admin_user(empleado: Any) -> bool:
     )
 
 
+def can_read_supplier_catalog(empleado: Any) -> bool:
+    """Grant the dedicated supplier view to configured active employees."""
+    return (
+        getattr(empleado, "activo", False) is True
+        and str(getattr(empleado, "id", "")) in SUPPLIER_CATALOG_READER_IDS
+    )
+
+
+def is_supplier_catalog_path(path: str) -> bool:
+    """Recognize the commercial catalog and its dedicated consultation routes."""
+    return path == SUPPLIER_CATALOG_ADMIN_PATH or path.startswith(
+        f"{SUPPLIER_CATALOG_ADMIN_PATH}/"
+    )
+
+
 def action_for_method(method: str) -> str:
     return "ver" if (method or "GET").upper() == "GET" else "editar"
 
@@ -641,6 +665,9 @@ async def can_access_tool(
     tool_key: str,
     action_key: str = "ver",
 ) -> bool:
+    if tool_key == "admin.proveedores" and can_read_supplier_catalog(empleado):
+        # The mixed catalog carries customer, banking and management access.
+        return False
     role = empleado_role(empleado)
     if is_superadmin_role(role):
         return True
@@ -686,6 +713,10 @@ async def can_access_path(
     path: str,
     method: str = "GET",
 ) -> bool:
+    if path == SUPPLIER_CATALOG_READ_PATH or path.startswith(
+        f"{SUPPLIER_CATALOG_READ_PATH}/"
+    ):
+        return method.upper() == "GET" and can_read_supplier_catalog(empleado)
     tool = path_to_tool(path)
     if tool is None:
         return True

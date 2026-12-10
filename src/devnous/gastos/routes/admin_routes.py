@@ -167,7 +167,11 @@ from ..services.customer_success_audit import (
     build_customer_success_audit_report,
     is_superadmin_role,
 )
-from ..services.access_control_service import is_catalog_admin_user
+from ..services.access_control_service import (
+    SUPPLIER_CATALOG_READ_PATH,
+    can_read_supplier_catalog,
+    is_catalog_admin_user,
+)
 from ..services.payment_run_service import (
     PaymentRunPermissionError,
     PaymentRunValidationError,
@@ -224,6 +228,7 @@ from .dependencies import (
     require_permission_factory,
 )
 from .auth_routes import get_password_hash
+from .supplier_catalog_routes import router as supplier_catalog_router
 from devnous.tournaments.config import ACTIVE_TOURNAMENT_SCOPE
 from samchat.budgets.service import (
     build_budget_commitment_expense_preview,
@@ -1035,6 +1040,7 @@ async def _audit_access_profile_event(
 
 
 router = APIRouter()
+router.include_router(supplier_catalog_router)
 require_tournament_admin = require_permission_factory(
     ["admin.torneos.manage"],
     allowed_roles=["admin", "superadmin", "super_admin"],
@@ -1187,7 +1193,16 @@ def render_admin_navigation(
         finanzas_items.append(payment_run_item)
     if getattr(current_empleado, "payment_history_visible", can_access_payment_run(current_empleado)):
         finanzas_items.append(("/admin/finanzas/payment-history", "Pagado y pendiente", "payment_history"))
-    catalogos_items = [(href, label, key) for tool_key, href, label, key in catalogos_items if can_nav(tool_key)]
+    supplier_read_only = can_read_supplier_catalog(current_empleado)
+    catalogos_items = [
+        (href, label, key)
+        for tool_key, href, label, key in catalogos_items
+        if can_nav(tool_key) and not (key == "proveedores" and supplier_read_only)
+    ]
+    if supplier_read_only:
+        catalogos_items.append(
+            (SUPPLIER_CATALOG_READ_PATH, "Proveedores · Solo lectura", "proveedores")
+        )
     avanzado_items = [(href, label, key) for tool_key, href, label, key in avanzado_items if can_nav(tool_key)]
     avanzado_keys = {key for _, _, key in avanzado_items}
     avanzado_open = active_area in avanzado_keys
