@@ -42,3 +42,11 @@ Las pruebas de integración usaron PostgreSQL 16 desechable bajo `/tmp` con sock
 Se incorporaron tres correcciones de revisión dentro de la historia aprobada. El recibo conserva la descripción confirmada y el editor general de COI protege su cabecera. La proyección presupuestal preserva el gasto aplicado cuando el catálogo cambia un código. El reintento exacto recupera la constancia de la aplicación anterior aunque otros movimientos hayan actualizado el real de la misma partida.
 
 Se verificaron 33 pruebas de Contabilidad y rutas y 5 pruebas de Presupuestos con PostgreSQL desechable. Los casos añadidos cubren edición genérica, alteración de la descripción, cambio posterior de cuenta y recuperación del recibo con cambios posteriores en el real.
+
+## Bloqueo de dependencias del PR #549
+
+El 11 de diciembre de 2026 se reprodujeron en el PR cuatro avisos nuevos de `orjson` que también bloquearon `main`. ChromaDB era una dependencia declarada sin consumidores en el código de SamChat. Se retiró de `requirements.txt` y `requirements-runtime.txt`, junto con sus cuatro excepciones en `.github/workflows/test.yml`. La política se documenta en `docs/engineering/pr-quality-gates.md`.
+
+`pip-audit --requirement` pasó con ambos manifiestos sin excepciones. En ambas resoluciones estuvieron ausentes `chromadb` y `orjson`. Pasaron las 13 pruebas de `test_pr_quality_gate_contract.py`, las verificaciones de contrato de CI y empaquetado, y las guardas de registro y regresiones. El cambio afecta las instalaciones nuevas. Un entorno Python ya instalado conserva su inventario hasta que se reconstruye.
+
+**Canon unchanged.** La revisión retira excepciones obsoletas de una dependencia sin uso. Se conserva el requisito de aprobar las auditorías de dependencias y de código en CI.
