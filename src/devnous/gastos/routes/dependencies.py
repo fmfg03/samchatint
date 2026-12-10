@@ -18,6 +18,7 @@ from ..services.access_control_service import (
     can_access_path,
     can_defer_path_authorization_to_route_guard,
     is_amex_direct_path,
+    is_supplier_catalog_path,
     visible_tools_for,
 )
 from ..services.payment_run_service import can_access_payment_run
@@ -300,7 +301,10 @@ async def get_current_empleado(
     except Exception as exc:
         logger.debug("Access-control visibility lookup failed: %s", exc)
         empleado.visible_tool_keys = set()
-        empleado.can_access_path = request_path.rstrip("/") != "/admin/finanzas/payment-history"
+        empleado.can_access_path = (
+            request_path.rstrip("/") != "/admin/finanzas/payment-history"
+            and not is_supplier_catalog_path(request_path)
+        )
     if not getattr(empleado, "can_access_path", True):
         raise HTTPException(
             status_code=403,
