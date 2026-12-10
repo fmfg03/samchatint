@@ -458,7 +458,7 @@ def _canonical_budget_update_endpoint():
     return next(
         route.endpoint
         for route in admin_routes.router.routes
-        if route.path == "/admin/presupuestos/lineas/{line_id}/update"
+        if getattr(route, "path", None) == "/admin/presupuestos/lineas/{line_id}/update"
         and "POST" in route.methods
     )
 

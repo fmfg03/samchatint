@@ -179,8 +179,10 @@ from ..services.access_control_service import (
     ACCESS_TOOLS,
     ALL_ROLES,
     NON_CONFIGURABLE_GATEWAY_TOOL_KEYS,
+    SUPPLIER_CATALOG_READ_PATH,
     AccessControlLookupError,
     can_defer_path_authorization_to_route_guard,
+    can_read_supplier_catalog,
     filter_cards_by_tools,
     is_catalog_admin_user,
     is_superadmin_role,
@@ -14996,6 +14998,7 @@ def _beneficiary_onboarding_rows(
     requests: List[BeneficiaryOnboardingRequest],
     *,
     actions: str,
+    supplier_read_only: bool = False,
 ) -> str:
     rows = []
     for item in requests:
@@ -15007,11 +15010,18 @@ def _beneficiary_onboarding_rows(
                 f"{tipo} / "
                 f"{PROVIDER_PERSON_TYPE_LABELS.get(provider_person_type, provider_person_type)}"
             )
-        created = (
-            f'<a href="/admin/proveedores-clientes?search={quote(item.nombre or "")}">Ver padrón</a>'
-            if item.created_proveedor_cliente_id
-            else "—"
-        )
+        created = "—"
+        if item.created_proveedor_cliente_id:
+            if not supplier_read_only:
+                created = (
+                    '<a href="/admin/proveedores-clientes?search='
+                    f'{quote(item.nombre or "")}">Ver padrón</a>'
+                )
+            elif item.target_tipo == "proveedor":
+                created = (
+                    f'<a href="{SUPPLIER_CATALOG_READ_PATH}/'
+                    f'{item.created_proveedor_cliente_id}">Ver proveedor</a>'
+                )
         action_html = ""
         if actions == "area" and item.status == "pendiente_area":
             action_html = f"""
@@ -15169,7 +15179,11 @@ def _beneficiary_onboarding_page(
                             <th>Acciones</th>
                         </tr>
                     </thead>
-                    <tbody>{_beneficiary_onboarding_rows(requests, actions=actions)}</tbody>
+                    <tbody>{_beneficiary_onboarding_rows(
+                        requests,
+                        actions=actions,
+                        supplier_read_only=can_read_supplier_catalog(current_empleado),
+                    )}</tbody>
                 </table>
             </section>
         </div>
@@ -16593,6 +16607,11 @@ async def panel(
         <a href="/static/manual_usuario_gastos.pdf" target="_blank" class="button secondary">Manual PDF</a>
         <a href="https://drive.google.com/drive/u/0/folders/1cf-JOZodLSdZo-iiQrSsCwQtepatj7Gv" target="_blank" rel="noopener noreferrer" class="button secondary">Videos tutoriales</a>
     """
+    if can_read_supplier_catalog(current_empleado):
+        hero_actions_html += (
+            f'<a href="{SUPPLIER_CATALOG_READ_PATH}" class="button secondary">'
+            "Proveedores · Solo lectura</a>"
+        )
     hero_side_html = f"""
         <div class="eyebrow">Workspace</div>
         <div style="font-size:20px;font-weight:800;letter-spacing:-.03em;color:var(--shell-ink);">Panel de administración</div>
