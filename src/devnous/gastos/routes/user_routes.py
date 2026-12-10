@@ -7390,6 +7390,29 @@ async def contabilidad_coi_poliza_detail(
         </div>
         """
 
+    header_form = ""
+    if not payroll_read_only:
+        header_form = f"""
+        <div class="card">
+            <h2 style="margin:0 0 12px 0;">Editar cabecera</h2>
+            <form method="POST" action="/admin/contabilidad/coi/{poliza.id}/editar"
+              class="grid">
+                <div><label>Beneficiario</label><input type="text"
+                  name="beneficiario_nombre"
+                  value="{_html_value(poliza.beneficiario_nombre)}"></div>
+                <div style="grid-column:1/-1;"><label>Concepto resumen</label>
+                  <input type="text" name="concepto_resumen"
+                  value="{_html_value(poliza.concepto_resumen or poliza.concepto)}">
+                </div>
+                <div style="grid-column:1/-1;"><label>Concepto completo</label>
+                  <input type="text" name="concepto"
+                  value="{_html_value(poliza.concepto)}">
+                </div>
+                <div><button type="submit" class="button">Guardar cabecera</button></div>
+            </form>
+        </div>
+        """
+
     html = f"""
     <!DOCTYPE html>
     <html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Póliza COI</title>
@@ -7432,15 +7455,7 @@ async def contabilidad_coi_poliza_detail(
                 <div class="meta"><div class="label">UUID</div><div class="value">{escape(poliza.cfdi_uuid or '-')}</div></div>
             </div>
         </div>
-        <div class="card">
-            <h2 style="margin:0 0 12px 0;">Editar cabecera</h2>
-            <form method="POST" action="/admin/contabilidad/coi/{poliza.id}/editar" class="grid">
-                <div><label>Beneficiario</label><input type="text" name="beneficiario_nombre" value="{_html_value(poliza.beneficiario_nombre)}"></div>
-                <div style="grid-column:1/-1;"><label>Concepto resumen</label><input type="text" name="concepto_resumen" value="{_html_value(poliza.concepto_resumen or poliza.concepto)}"></div>
-                <div style="grid-column:1/-1;"><label>Concepto completo</label><input type="text" name="concepto" value="{_html_value(poliza.concepto)}"></div>
-                <div><button type="submit" class="button">Guardar cabecera</button></div>
-            </form>
-        </div>
+        {header_form}
         <div class="card">
             <div class="summary">
                 <div class="box"><div class="label">Partidas</div><div class="value">{poliza.line_count_actual or len(poliza.lines)}</div></div>
@@ -7482,6 +7497,13 @@ async def contabilidad_coi_poliza_edit(
     poliza = await session.scalar(select(AccountingPoliza).where(AccountingPoliza.id == poliza_id))
     if poliza is None:
         raise HTTPException(status_code=404, detail="No existe esa póliza COI.")
+    if poliza.origen == PAYROLL_COI_ORIGIN:
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                "Consulta el recibo en Nómina → Pólizas COI para conciliar su cabecera."
+            ),
+        )
     if poliza.fecha_poliza:
         guard = await _ensure_accounting_period_open(
             session,

@@ -36,3 +36,9 @@ Las pruebas de integración usaron PostgreSQL 16 desechable bajo `/tmp` con sock
 - La migración en producción corresponde al dueño de esquema tras verificar presupuestos y nómina instalados. Las tablas de evidencia requieren `SELECT` e `INSERT` para el rol de ejecución, con las modificaciones posteriores controladas por los dueños correspondientes. La primera UAT requiere un periodo abierto, catálogo vigente, destinos autorizados y aprobación expresa del archivo a procesar.
 - Antes de la primera escritura real puede revertirse el release del piloto. Después de la primera póliza real, retirar escritura conservando el lector presupuestal y ambas guardas de duplicados. Volver a un lector anterior ya no interpretaría correctamente el origen ni sus constancias. Se preserva la evidencia y se corrigen operaciones mediante conciliación autorizada.
 - **Canon unchanged.** El flujo usa los dueños existentes de Contabilidad y Presupuestos, con confirmaciones explícitas y evidencia, y conserva la separación entre registro, aplicación, pago y aceptación de negocio.
+
+## Revisión del PR #549
+
+Se incorporaron tres correcciones de revisión dentro de la historia aprobada. El recibo conserva la descripción confirmada y el editor general de COI protege su cabecera. La proyección presupuestal preserva el gasto aplicado cuando el catálogo cambia un código. El reintento exacto recupera la constancia de la aplicación anterior aunque otros movimientos hayan actualizado el real de la misma partida.
+
+Se verificaron 33 pruebas de Contabilidad y rutas y 5 pruebas de Presupuestos con PostgreSQL desechable. Los casos añadidos cubren edición genérica, alteración de la descripción, cambio posterior de cuenta y recuperación del recibo con cambios posteriores en el real.

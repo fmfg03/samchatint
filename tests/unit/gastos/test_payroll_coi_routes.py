@@ -605,3 +605,28 @@ async def test_recognized_reupload_links_existing_receipt(harness):
     assert f"{PATH}/{h.batch_id}" in response.text
     assert 'name="preview_token"' not in response.text
     h.account.confirm_accounting.assert_not_awaited()
+
+
+async def test_generic_coi_editor_rejects_confirmed_payroll_header(monkeypatch):
+    from devnous.gastos.routes import user_routes
+
+    poliza = SimpleNamespace(
+        id=uuid4(), origen="payroll_coi_fast_track", concepto="Concepto confirmado"
+    )
+    session = SimpleNamespace(scalar=AsyncMock(return_value=poliza), commit=AsyncMock())
+    monkeypatch.setattr(
+        user_routes, "_ensure_accounting_role_capability", lambda *a, **k: None
+    )
+    monkeypatch.setattr(user_routes, "_can_edit_accounting_headers", lambda _: True)
+    with pytest.raises(HTTPException) as rejection:
+        await user_routes.contabilidad_coi_poliza_edit(
+            poliza_id=poliza.id,
+            concepto="Concepto distinto",
+            concepto_resumen=None,
+            beneficiario_nombre=None,
+            session=session,
+            current_empleado=SimpleNamespace(id=uuid4()),
+        )
+    assert rejection.value.status_code == 409
+    assert poliza.concepto == "Concepto confirmado"
+    session.commit.assert_not_awaited()

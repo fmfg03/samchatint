@@ -336,6 +336,7 @@ async def database(monkeypatch):
                     content_sha256="b" * 64,
                     posted_sha256=movement_digest(source_movements),
                     reference="NOM-TEST",
+                    confirmed_description="NOM-TEST",
                     review_note="Prueba",
                     debit=Decimal("126.00"),
                     credit=Decimal("126.00"),
@@ -382,6 +383,7 @@ async def test_exact_constancia_changes_only_selected_real_and_replays(database)
         str(ids.ordinary_line)
     ]
     targets = {ids.expense_a: ids.target}
+    remaining = {ids.expense_b: ids.target}
     async with factory() as session:
         kwargs = {"actor": SimpleNamespace(id=ids.actor), "batch_id": ids.batch}
         options = await payroll_coi.get_budget_options(session, **kwargs)
@@ -399,6 +401,7 @@ async def test_exact_constancia_changes_only_selected_real_and_replays(database)
         assert plan["pending_total"] == Decimal("25.75")
         assert plan["impact"][0]["current_real"] == Decimal("30.50")
         assert plan["impact"][0]["projected_real"] == Decimal("130.75")
+        stale = await payroll_coi.preview_budget(session, targets=remaining, **kwargs)
     assert await _snapshot(factory, ids) == before
     receipt = await _confirm(factory, ids, targets, plan["digest"])
     assert receipt["status"] == "applied"
@@ -424,16 +427,70 @@ async def test_exact_constancia_changes_only_selected_real_and_replays(database)
         assert all(
             row.get("source_kind") != payroll_coi.ORIGIN for row in outside["movements"]
         )
+    with pytest.raises(payroll_coi.PayrollCoiBudgetConflict, match="cambió"):
+        await _confirm(factory, ids, remaining, stale["digest"])
+    async with factory() as session:
+        updated = await payroll_coi.preview_budget(session, targets=remaining, **kwargs)
+    second = await _confirm(factory, ids, remaining, updated["digest"])
+    assert second["status"] == "applied"
+    after_second = await _snapshot(factory, ids)
+    assert (
+        sum(
+            period["real_expense_cash"]
+            for period in after_second["monthly"][str(ids.target)].values()
+        )
+        == 156.50
+    )
+
     replay = await _confirm(factory, ids, targets, plan["digest"])
     assert replay["status"] == "replayed"
+    assert replay["digest"] == plan["digest"]
     assert replay["rows"][0]["application_id"] == receipt["rows"][0]["application_id"]
+    with pytest.raises(payroll_coi.PayrollCoiBudgetConflict, match="cambió"):
+        await _confirm(factory, ids, remaining, plan["digest"])
+    assert await _snapshot(factory, ids) == after_second
     async with factory() as session:
         for table in (
             "payroll_coi_budget_applications",
             "budget_movement_assignments",
             "budget_version_audit_log",
         ):
-            assert await session.scalar(text(f"SELECT count(*) FROM {table}")) == 1
+            assert await session.scalar(text(f"SELECT count(*) FROM {table}")) == 2
+
+
+@pytest.mark.asyncio
+async def test_applied_actual_remains_after_account_catalog_rename(database):
+    factory, ids = database
+    targets = {ids.expense_a: ids.target}
+    remaining = {ids.expense_b: ids.target}
+    async with factory() as session:
+        kwargs = {"actor": SimpleNamespace(id=ids.actor), "batch_id": ids.batch}
+        plan = await payroll_coi.preview_budget(session, targets=targets, **kwargs)
+        remaining_plan = await payroll_coi.preview_budget(
+            session, targets=remaining, **kwargs
+        )
+    applied = await _confirm(factory, ids, targets, plan["digest"])
+    async with factory.begin() as session:
+        await session.execute(
+            CuentaContable.__table__.update()
+            .where(CuentaContable.__table__.c.id == ids.account)
+            .values(codigo="5300-009-002")
+        )
+    projected = await _snapshot(factory, ids, project=ids.project)
+    payroll_rows = [
+        row
+        for row in projected["movements"]
+        if row.get("source_kind") == payroll_coi.ORIGIN
+    ]
+    assert len(payroll_rows) == 1
+    assert payroll_rows[0]["cuenta_codigo"] == "5300-001-002"
+    assert payroll_rows[0]["amount"] == 100.25
+    assert (
+        payroll_rows[0]["payroll_application_id"]
+        == applied["rows"][0]["application_id"]
+    )
+    with pytest.raises(payroll_coi.PayrollCoiBudgetConflict, match="catálogo"):
+        await _confirm(factory, ids, remaining, remaining_plan["digest"])
 
 
 @pytest.mark.asyncio

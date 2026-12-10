@@ -751,6 +751,7 @@ async def _record_policy(
             posted_sha256=plan.posted_sha256,
             reference=reference,
             source_folio=source.source_folio,
+            confirmed_description=source.description,
             review_note=review_note,
             debit=plan.debit,
             credit=plan.credit,
@@ -841,6 +842,7 @@ async def get_batch(
         or poliza.fecha_poliza is None
         or poliza.fecha_poliza.date() != batch.policy_date
         or poliza.numero_poliza != batch.reference
+        or poliza.concepto != batch.confirmed_description
     ):
         raise PayrollCoiConflict(
             "La póliza registrada cambió. Contabilidad debe conciliarla."
@@ -869,7 +871,7 @@ async def get_batch(
         credit=batch.credit,
         result_total=batch.result_total,
         lines=lines,
-        description=poliza.concepto,
+        description=batch.confirmed_description,
         source_folio=batch.source_folio,
         review_note=batch.review_note,
     )

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hmac
+import json
 import os
 import re
 from collections.abc import Mapping
@@ -401,8 +402,8 @@ def _attach_impact(plan: dict, snapshots: dict) -> None:
         {**room, "projected_real": room["current_real"] + room["addition"]}
         for room in rooms.values()
     ]
-    # Bind the reviewed actuals to the confirmation. Subtract the same request's
-    # previously applied lines so an exact reattempt keeps its original digest.
+    # Bind the reviewed actuals to the confirmation, excluding the rows already
+    # applied in this selection. Completed confirmations also have an audit receipt.
     plan["digest"] = plan_digest(
         {
             "intent": plan["digest"],
@@ -487,6 +488,41 @@ async def _apply_line(session: AsyncSession, batch: dict, row: dict) -> str:
     return str(constancia)
 
 
+def _receipt_selection(rows: list[dict]) -> list[dict[str, str]]:
+    return [
+        {
+            "application_id": row["application_id"],
+            "accounting_line_id": row["accounting_line_id"],
+            "budget_line_id": row["budget_line_id"],
+            "budget_version_id": row["version_id"],
+            "amount": str(row["amount"]),
+        }
+        for row in rows
+    ]
+
+
+async def _has_application_receipt(
+    session: AsyncSession, batch: dict, rows: list[dict], digest: str
+) -> bool:
+    return bool(
+        await session.scalar(
+            text(
+                "SELECT EXISTS (SELECT 1 FROM budget_version_audit_log "
+                "WHERE event_type=:event AND actor_empleado_id=CAST(:actor AS uuid) "
+                "AND payload->>'batch_id'=:batch_id AND payload->>'digest'=:digest "
+                "AND payload->'selection'=CAST(:selection AS jsonb))"
+            ),
+            {
+                "event": EVENT,
+                "actor": batch["actor_id"],
+                "batch_id": batch["id"],
+                "digest": digest,
+                "selection": json.dumps(_receipt_selection(rows)),
+            },
+        )
+    )
+
+
 def _require_projected(movement: dict, row: dict) -> None:
     if (
         movement["budget_line_id"] != row["budget_line_id"]
@@ -569,9 +605,13 @@ async def confirm_budget(
     plan = _plan(batch, lines, await _target_options(session, batch), targets)
     await _lock_destinations(session, plan["rows"])
     plan = _plan(batch, lines, await _target_options(session, batch), targets)
+    pending = [row for row in plan["rows"] if not row["already_applied"]]
+    has_receipt = not pending and await _has_application_receipt(
+        session, batch, plan["rows"], expected_digest
+    )
     before = await _snapshots(session, batch, plan["rows"])
     _attach_impact(plan, before)
-    if not hmac.compare_digest(plan["digest"], expected_digest):
+    if not has_receipt and not hmac.compare_digest(plan["digest"], expected_digest):
         raise PayrollCoiBudgetConflict(
             "La fuente o partida cambió; prepara otra vista previa"
         )
@@ -590,9 +630,8 @@ async def confirm_budget(
                 "La aplicación anterior requiere conciliación"
             )
         _require_projected(matches[0], row)
-    pending = [row for row in plan["rows"] if not row["already_applied"]]
     if not pending:
-        return {**plan, "status": "replayed"}
+        return {**plan, "digest": expected_digest, "status": "replayed"}
     for row in pending:
         row["application_id"] = await _apply_line(session, batch, row)
     _verify_projection(before, await _snapshots(session, batch, plan["rows"]), pending)
@@ -618,6 +657,7 @@ async def confirm_budget(
                 "batch_id": batch["id"],
                 "digest": expected_digest,
                 "applications": records,
+                "selection": _receipt_selection(plan["rows"]),
             },
         )
     plan["applied_total"] += sum((row["amount"] for row in pending), ZERO)
@@ -657,8 +697,6 @@ async def load_applied_payroll_movements(
                     FROM payroll_coi_budget_applications a
                     JOIN payroll_coi_imports b ON b.id = a.batch_id
                     JOIN accounting_poliza_lines l ON l.id = a.accounting_line_id
-                    JOIN cuentas_contables cc
-                      ON cc.id = l.cuenta_contable_id AND cc.codigo = l.cuenta_codigo
                     JOIN accounting_polizas p
                       ON p.id = l.poliza_id AND p.id = b.poliza_id
                     JOIN budget_lines bl

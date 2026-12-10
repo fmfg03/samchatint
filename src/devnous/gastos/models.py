@@ -4048,6 +4048,7 @@ class PayrollCoiImport(Base):
     posted_sha256 = Column(String(64), nullable=False, index=True)
     reference = Column(String(50), nullable=False, unique=True)
     source_folio = Column(String(50), nullable=True)
+    confirmed_description = Column(Text, nullable=False)
     review_note = Column(Text, nullable=False)
     debit = Column(Numeric(18, 2), nullable=False)
     credit = Column(Numeric(18, 2), nullable=False)

@@ -333,6 +333,16 @@ async def test_register_export_replay_and_cross_ingress_protection(database):
             )
         await session.rollback()
         await session.execute(
+            update(AccountingPoliza)
+            .where(AccountingPoliza.numero_poliza == batch.reference)
+            .values(concepto="Concepto distinto del confirmado")
+        )
+        with pytest.raises(PayrollCoiConflict, match="registrada cambió"):
+            await owner.export_batch(
+                session, actor=await session.get(Empleado, posting), batch_id=batch.id
+            )
+        await session.rollback()
+        await session.execute(
             update(AccountingPolizaLine)
             .where(AccountingPolizaLine.id == batch.lines[0].id)
             .values(debe=105)
