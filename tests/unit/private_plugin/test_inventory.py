@@ -46,6 +46,8 @@ class InventoryTest(unittest.TestCase):
             "/admin/finanzas/cuentas-por-cobrar",
             "/admin/finanzas/cashflow",
             "/admin/nomina/prenomina",
+            "/admin/nomina/polizas-coi",
+            "/admin/nomina/polizas-coi/{batch_id}/presupuesto/confirmar",
             "/direccion/tableros",
             "/direccion/expediente-vivo",
             "/direccion/expediente-vivo/captura",

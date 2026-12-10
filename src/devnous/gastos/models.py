@@ -4020,6 +4020,69 @@ class PayrollPeriod(Base):
     )
 
 
+class PayrollCoiImport(Base):
+    """Confirmed accounting workbook for one employer and payroll period."""
+
+    __tablename__ = "payroll_coi_imports"
+    __table_args__ = (
+        UniqueConstraint("employer_id", "period_id", name="uq_payroll_coi_period"),
+        UniqueConstraint("poliza_id", name="uq_payroll_coi_poliza"),
+    )
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid4)
+    employer_id = Column(
+        UUID(as_uuid=True), ForeignKey("payroll_employers.id"), nullable=False
+    )
+    period_id = Column(
+        UUID(as_uuid=True), ForeignKey("payroll_periods.id"), nullable=False
+    )
+    poliza_id = Column(
+        UUID(as_uuid=True), ForeignKey("accounting_polizas.id"), nullable=False
+    )
+    confirmed_by_employee_id = Column(
+        UUID(as_uuid=True), ForeignKey("empleados.id"), nullable=False
+    )
+    policy_date = Column(Date, nullable=False)
+    file_sha256 = Column(String(64), nullable=False, index=True)
+    content_sha256 = Column(String(64), nullable=False, index=True)
+    posted_sha256 = Column(String(64), nullable=False, index=True)
+    reference = Column(String(50), nullable=False, unique=True)
+    source_folio = Column(String(50), nullable=True)
+    review_note = Column(Text, nullable=False)
+    debit = Column(Numeric(18, 2), nullable=False)
+    credit = Column(Numeric(18, 2), nullable=False)
+    result_total = Column(Numeric(18, 2), nullable=False)
+    created_at = Column(
+        DateTime(timezone=True), nullable=False, server_default=text("now()")
+    )
+
+
+class PayrollCoiBudgetApplication(Base):
+    """Evidence that an individual journal line was sent to actuals."""
+
+    __tablename__ = "payroll_coi_budget_applications"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid4)
+    batch_id = Column(
+        UUID(as_uuid=True), ForeignKey("payroll_coi_imports.id"),
+        nullable=False, index=True,
+    )
+    accounting_line_id = Column(
+        UUID(as_uuid=True), ForeignKey("accounting_poliza_lines.id"), nullable=False,
+        unique=True,
+    )
+    budget_version_id = Column(UUID(as_uuid=True), nullable=False)
+    budget_line_id = Column(UUID(as_uuid=True), nullable=False)
+    budget_concept_id = Column(UUID(as_uuid=True), nullable=False)
+    applied_by_employee_id = Column(
+        UUID(as_uuid=True), ForeignKey("empleados.id"), nullable=False
+    )
+    amount = Column(Numeric(18, 2), nullable=False)
+    created_at = Column(
+        DateTime(timezone=True), nullable=False, server_default=text("now()")
+    )
+
+
 class PayrollAmountImport(Base):
     """Confirmed source amounts; separate from calculated or paid payroll."""
 

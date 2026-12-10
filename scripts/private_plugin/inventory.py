@@ -156,27 +156,31 @@ def mounted_routers():
                 }
                 for mount in direction_mounts
             ]
-    # This module defines routes inside a registration function, not APIRouter.
-    admin = ROOT / "src/devnous/gastos/routes/admin_routes.py"
-    for node in ast.walk(ast.parse(admin.read_text())):
-        if (
-            isinstance(node, ast.Call)
-            and isinstance(node.func, ast.Name)
-            and node.func.id == "register_presupuestos_routes"
-            and node.args
-            and expr(node.args[0]) == "router"
-        ):
-            target = imported_symbol(admin, node.func.id)
-            if target:
-                result[(str(target[0].relative_to(ROOT)), "router")] = [
-                    {
-                        "prefix": "",
-                        "evidence": f"{admin.relative_to(ROOT)}:{node.lineno}",
-                        "status": (
-                            "registration_function_static; runtime execution unverified"
-                        ),
-                    }
-                ]
+    for module, registration in (
+        ("admin_routes.py", "register_presupuestos_routes"),
+        ("user_routes.py", "register_payroll_coi_routes"),
+    ):
+        owner = ROOT / "src/devnous/gastos/routes" / module
+        for node in ast.walk(ast.parse(owner.read_text())):
+            if (
+                isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Name)
+                and node.func.id == registration
+                and node.args
+                and expr(node.args[0]) == "router"
+            ):
+                target = imported_symbol(owner, registration)
+                if target:
+                    result[(str(target[0].relative_to(ROOT)), "router")] = [
+                        {
+                            "prefix": "",
+                            "evidence": f"{owner.relative_to(ROOT)}:{node.lineno}",
+                            "status": (
+                                "registration_function_static; "
+                                "runtime execution unverified"
+                            ),
+                        }
+                    ]
     return result
 
 
