@@ -12,6 +12,7 @@ CREATE TABLE IF NOT EXISTS payroll_coi_imports (
     posted_sha256 varchar(64) NOT NULL,
     reference varchar(50) NOT NULL UNIQUE,
     source_folio varchar(50),
+    confirmed_description text NOT NULL,
     review_note text NOT NULL,
     debit numeric(18,2) NOT NULL,
     credit numeric(18,2) NOT NULL,
