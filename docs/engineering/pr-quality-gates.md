@@ -62,13 +62,11 @@ authority, data model, workflow state, or deployment claim.
 
 ## Accepted security baseline
 
-The PR gate names current debt instead of hiding it or making every unrelated
-PR permanently red:
+The PR gate audits the resolved dependencies with `pip-audit` without advisory
+exceptions. On 2026-12-11, SamChat removed its unused ChromaDB declarations
+from both manifests, retiring the ChromaDB exceptions and removing the affected
+transitive `orjson` package from fresh dependency resolution.
 
-- ChromaDB 1.5.9 currently resolves from the open dependency constraint and has
-  unresolved advisories `PYSEC-2026-311`, `PYSEC-2026-3813`,
-  `PYSEC-2026-3814`, and `PYSEC-2026-3815`. `pip-audit` reported no fix version
-  on 2026-09-18. Only these IDs are ignored; a new advisory fails the gate.
 - Bandit has six existing high-severity, high-confidence B324 findings: three
   SHA-1 uses in the SAT/XML signature implementation and three MD5 uses for
   cache keys or deterministic feature bucketing. Their exact path, line, and
