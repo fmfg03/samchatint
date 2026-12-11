@@ -81,7 +81,12 @@ AMEX_DIRECT_OWNER_MIGRATION_TABLES = frozenset(
 )
 
 PAYROLL_OWNER_MIGRATION_TABLES = frozenset(
-    {"payroll_amount_imports", "payroll_amount_import_lines"}
+    {
+        "payroll_amount_imports",
+        "payroll_amount_import_lines",
+        "payroll_coi_imports",
+        "payroll_coi_budget_applications",
+    }
 )
 AMEX_PARTNER_PAYROLL_OWNER_MIGRATION_TABLES = frozenset(
     {"amex_partner_payroll_events", "amex_partner_coi_deductions"}

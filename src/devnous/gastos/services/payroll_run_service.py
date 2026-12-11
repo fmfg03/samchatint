@@ -48,6 +48,7 @@ from ..models import (
     TaxTableISR,
     TaxTableSubsidioEmpleo,
 )
+from .payroll_coi_identity import guard_native_payroll_posting
 from .payroll_calculator import (
     SocialSecurityCalculationContext,
     build_sbc_snapshot,
@@ -1050,6 +1051,16 @@ async def generate_accounting_policy_for_run(
         )
     ).scalars().all()
 
+    employers_complete = bool(lines) and all(
+        line.payroll_employee
+        and line.payroll_employee.employer_registration
+        and line.payroll_employee.employer_registration.payroll_employer_id
+        for line in lines
+    )
+    await guard_native_payroll_posting(
+        session, period_id=run.period_id,
+        employer_ids=employer_ids, complete=employers_complete,
+    )
     poliza_source = f"payroll_run:{run.id}"
     import_run = (
         await session.execute(
@@ -1150,6 +1161,8 @@ async def generate_accounting_policy_for_run(
     poliza.line_count_actual = len(buckets)
     import_run.summary_json = {
         "run_id": str(run.id),
+        "payroll_employer_ids": sorted(map(str, employer_ids)),
+        "payroll_employers_complete": employers_complete,
         "line_count": len(buckets),
         "unresolved_accounts": unresolved_accounts,
         "total_debe": float(_money(total_debe)),
