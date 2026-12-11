@@ -49,4 +49,6 @@ El 11 de diciembre de 2026 se reprodujeron en el PR cuatro avisos nuevos de `orj
 
 `pip-audit --requirement` pasó con ambos manifiestos sin excepciones. En ambas resoluciones estuvieron ausentes `chromadb` y `orjson`. Pasaron las 13 pruebas de `test_pr_quality_gate_contract.py`, las verificaciones de contrato de CI y empaquetado, y las guardas de registro y regresiones. El cambio afecta las instalaciones nuevas. Un entorno Python ya instalado conserva su inventario hasta que se reconstruye.
 
+La primera ejecución de Browser UX detectó una referencia residual en `src/samchat_devnous.egg-info/requires.txt`. Los trabajos ponen `src` en `PYTHONPATH`, por lo que `pip check` lee ese metadato. Se retiró exclusivamente la declaración de ChromaDB y se verificó que el error correspondiente desaparece.
+
 **Canon unchanged.** La revisión retira excepciones obsoletas de una dependencia sin uso. Se conserva el requisito de aprobar las auditorías de dependencias y de código en CI.
