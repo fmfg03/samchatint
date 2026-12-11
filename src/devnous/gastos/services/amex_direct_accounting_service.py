@@ -83,6 +83,7 @@ from .amex_recognition_service import (
     fiscal_lines,
     load_expenses,
 )
+from .cfdi_ingestion_service import lock_cfdi_identity
 from .employee_debtor_accounting_service import _create_poliza
 
 
@@ -264,6 +265,14 @@ async def _prepare(
         result.source_key = cut.source_hash
         return result
     creditor_handoffs = await load_handoffs(session, import_id)
+    if locked:
+        fiscal_ids = {
+            handoff.decision.fiscal_uuid
+            for handoff in creditor_handoffs.values()
+            if handoff.decision is not None
+        }
+        for fiscal_uuid in sorted(fiscal_ids):
+            await lock_cfdi_identity(session, fiscal_uuid)
     expenses = (
         await load_expenses(
             session,
@@ -677,6 +686,9 @@ async def _prepare(
             elif code == "creditor_1218_review_required":
                 responsible = "Contabilidad 1218"
                 next_action = "Revisar el cargo en Acreedores de 1218"
+            elif code == "creditor_1218_correction_open":
+                responsible = "Finanzas y Contabilidad 1218"
+                next_action = "Resolver el expediente de corrección antes del corte"
             issues.append(
                 {
                     "item_id": str(item.id),
@@ -947,8 +959,12 @@ async def _prepare(
             str(k) for k in partner_receivables
         ]
     if creditor_handoffs:
+        states = {
+            "confirmed_1218": "confirmed",
+            "pending_1218": "pending",
+        }
         result.progress["creditor_1218_items"] = {
-            str(item_id): ("confirmed" if handoff.decision else "pending")
+            str(item_id): states.get(handoff.effective_state, handoff.effective_state)
             for item_id, handoff in creditor_handoffs.items()
         }
     result._creditor_1218_postings = creditor_postings

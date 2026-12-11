@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any, cast
 from uuid import UUID
 
-from sqlalchemy import select, text
+from sqlalchemy import column, select, table, text
 
 from ..models import (
     AmexCardAccount,
@@ -931,13 +931,24 @@ async def list_budget_direct_movements(
         AmexDirectItem.budget_concept_id.is_not(None),
         AmexDirectItem.accounting_status != "recognized",
     )
-    if await session.scalar(
-        text("SELECT to_regclass('amex_direct_1218_handoffs') IS NOT NULL")
-    ):
-        from .amex_direct_creditor_1218_service import HANDOFFS
-
-        handed_off = select(HANDOFFS.c.direct_item_id).where(
-            HANDOFFS.c.direct_item_id == AmexDirectItem.id
+    handoff_schema = await session.scalar(
+        text("""
+            SELECT CASE
+                WHEN to_regclass('amex_direct_1218_correction_events') IS NOT NULL
+                    THEN 'v2'
+                WHEN to_regclass('amex_direct_1218_handoffs') IS NOT NULL THEN 'v1'
+            END
+        """)
+    )
+    if handoff_schema:
+        relation = (
+            "amex_direct_1218_active_handoffs"
+            if handoff_schema == "v2"
+            else "amex_direct_1218_handoffs"
+        )
+        handoffs = table(relation, column("direct_item_id"))
+        handed_off = select(handoffs.c.direct_item_id).where(
+            handoffs.c.direct_item_id == AmexDirectItem.id
         )
         query = query.where(~handed_off.exists())
     rows = list(

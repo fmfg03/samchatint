@@ -33,6 +33,18 @@ async def inspect_amex_direct_schema(
     """Admit exact source/recovery/sign evidence owners using catalogs only."""
     from ..models import Base
     from .amex_direct_schema_contract import (
+        CORRECTION_AUTHORITY_TABLE,
+        CORRECTION_CHECK_HASHES,
+        CORRECTION_COLUMNS,
+        CORRECTION_FUNCTION_HASHES,
+        CORRECTION_HELPERS,
+        CORRECTION_INDEXES,
+        CORRECTION_KEYS,
+        CORRECTION_OBSOLETE_KEYS,
+        CORRECTION_TABLE,
+        CORRECTION_TRIGGER_COLUMNS,
+        CORRECTION_TRIGGERS,
+        CORRECTION_VIEW_HASHES,
         CREDITOR_1218_COLUMNS,
         CREDITOR_1218_FISCAL_TRIGGER_COLUMNS,
         CREDITOR_1218_FUNCTION_HASHES,
@@ -60,7 +72,11 @@ async def inspect_amex_direct_schema(
         }
     )
     tables = {name: Base.metadata.tables[name] for name in names}
-    names = sorted(set(names) | CREDITOR_1218_TABLES)
+    names = sorted(
+        set(names)
+        | CREDITOR_1218_TABLES
+        | {CORRECTION_TABLE, CORRECTION_AUTHORITY_TABLE}
+    )
     rows = (
         await session.execute(
             text(
@@ -79,12 +95,21 @@ async def inspect_amex_direct_schema(
         for name, column, type_name, not_null in rows
     }
     creditor_enabled = any(name in CREDITOR_1218_TABLES for name, _ in found)
+    corrections_enabled = (
+        (CORRECTION_TABLE, "id") in found
+        or (CORRECTION_AUTHORITY_TABLE, "actor_id") in found
+        or ("amex_direct_1218_decisions", "replacement_request_id") in found
+        or ("amex_direct_1218_handoffs", "idempotency_key") in found
+    )
     expected_triggers = EXPECTED_TRIGGERS | (
         CREDITOR_1218_TRIGGERS if creditor_enabled else {}
     )
     expected_functions = EXPECTED_FUNCTION_HASHES | (
         CREDITOR_1218_FUNCTION_HASHES if creditor_enabled else {}
     )
+    if corrections_enabled:
+        expected_triggers |= CORRECTION_TRIGGERS
+        expected_functions |= CORRECTION_FUNCTION_HASHES
     missing: dict[str, list[str]] = {}
     errors: list[str] = []
     dialect = postgresql.dialect()
@@ -110,6 +135,16 @@ async def inspect_amex_direct_schema(
                     missing.setdefault(name, []).append(column)
                 elif _catalog_type(actual[0]) != _catalog_type(kind) or not actual[1]:
                     errors.append(f"{name}.{column}: incompatible creditor column")
+    if corrections_enabled:
+        for (name, column), (kind, not_null) in CORRECTION_COLUMNS.items():
+            actual = found.get((name, column))
+            if actual is None:
+                missing.setdefault(name, []).append(column)
+            elif (_catalog_type(actual[0]), actual[1]) != (
+                _catalog_type(kind),
+                not_null,
+            ):
+                errors.append(f"{name}.{column}: incompatible correction column")
 
     rows = (
         await session.execute(
@@ -164,9 +199,14 @@ async def inspect_amex_direct_schema(
         elif kind == "c":
             installed_checks[(name, label)] = _catalog_check(definition)
     schema = (await session.execute(text("SELECT current_schema()"))).scalar_one()
-    expected_keys = set(EXPECTED_KEYS) | (
-        CREDITOR_1218_KEYS if creditor_enabled else set()
-    )
+    expected_keys: set[tuple[Any, ...]] = set(EXPECTED_KEYS)
+    if creditor_enabled:
+        expected_keys.update(CREDITOR_1218_KEYS)
+    if corrections_enabled:
+        expected_keys.difference_update(CORRECTION_OBSOLETE_KEYS)
+        expected_keys.update(CORRECTION_KEYS)
+        if installed_keys & CORRECTION_OBSOLETE_KEYS:
+            errors.append("Acreedores 1218: historical uniqueness remains installed")
     for key in expected_keys:
         expected = tuple(key)
         if expected[1] == "f":
@@ -176,6 +216,11 @@ async def inspect_amex_direct_schema(
     for key, definition in EXPECTED_CHECKS.items():
         if installed_checks.get(key) != _catalog_check(definition):
             errors.append(f"{key[0]}.{key[1]}: incompatible validated CHECK")
+    if corrections_enabled:
+        for key, expected_hash in CORRECTION_CHECK_HASHES.items():
+            definition = installed_checks.get(key, "")
+            if hashlib.sha256(definition.encode()).hexdigest() != expected_hash:
+                errors.append(f"{key[0]}.{key[1]}: incompatible validated CHECK")
 
     triggers = (
         await session.execute(
@@ -184,7 +229,7 @@ async def inspect_amex_direct_schema(
                 "t.tgdeferrable,t.tginitdeferred, "
                 "ARRAY(SELECT a.attname::text FROM pg_attribute a WHERE a.attrelid=c.oid "
                 "AND a.attnum=ANY(t.tgattr::smallint[]) ORDER BY a.attname), "
-                "t.tgqual IS NULL FROM pg_trigger t "
+                "t.tgqual IS NULL, pg_get_triggerdef(t.oid) FROM pg_trigger t "
                 "JOIN pg_class c ON c.oid=t.tgrelid "
                 "JOIN pg_namespace n ON n.oid=c.relnamespace "
                 "JOIN pg_proc p ON p.oid=t.tgfoid "
@@ -204,9 +249,39 @@ async def inspect_amex_direct_schema(
     )
     if creditor_enabled:
         fiscal_shapes = {row[0]: (tuple(row[6]), row[7]) for row in triggers}
-        for name, guard_columns in CREDITOR_1218_FISCAL_TRIGGER_COLUMNS.items():
+        trigger_columns = CREDITOR_1218_FISCAL_TRIGGER_COLUMNS
+        if corrections_enabled:
+            trigger_columns = trigger_columns | CORRECTION_TRIGGER_COLUMNS
+        for name, guard_columns in trigger_columns.items():
             if fiscal_shapes.get(name) != (guard_columns, True):
                 errors.append(f"{name}: incompatible fiscal trigger columns or filter")
+        if corrections_enabled:
+            unfiltered = {
+                name
+                for name, _, _, _, _, _, columns, no_filter, _ in triggers
+                if not columns and no_filter
+            }
+            for name in (
+                CORRECTION_TRIGGERS.keys()
+                - CORRECTION_TRIGGER_COLUMNS.keys()
+                - {"ad_1218_execution_seal"}
+            ):
+                if name not in unfiltered:
+                    errors.append(f"{name}: incompatible correction trigger filter")
+            seal = next(
+                (row for row in triggers if row[0] == "ad_1218_execution_seal"), None
+            )
+            expected_filter = (
+                "((new.event_type = ANY "
+                "(ARRAY['return_executed'::text, 'replacement_executed'::text])))"
+            )
+            actual_filter = (
+                seal[8].partition(" WHEN ")[2].partition(" EXECUTE FUNCTION ")[0]
+                if seal is not None
+                else ""
+            )
+            if _catalog_check(actual_filter) != _catalog_check(expected_filter):
+                errors.append("ad_1218_execution_seal: incompatible execution filter")
     functions = (
         await session.execute(
             text(
@@ -243,6 +318,9 @@ async def inspect_amex_direct_schema(
         if body is None or hashlib.sha256(body.encode()).hexdigest() != digest:
             errors.append(f"{name}: incompatible owner helper body")
     if creditor_enabled:
+        expected_creditor_helpers = CREDITOR_1218_HELPERS
+        if corrections_enabled:
+            expected_creditor_helpers = expected_creditor_helpers | CORRECTION_HELPERS
         creditor_helpers = (
             await session.execute(
                 text(
@@ -250,10 +328,11 @@ async def inspect_amex_direct_schema(
                     "FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace "
                     "JOIN pg_language l ON l.oid=p.prolang "
                     "WHERE n.nspname=current_schema() AND p.proname=ANY(:names) "
-                    "AND p.prorettype IN ('void'::regtype, 'text'::regtype) "
+                    "AND p.prorettype IN ('void'::regtype, 'text'::regtype, "
+                    "'bool'::regtype, 'jsonb'::regtype) "
                     "AND l.lanname IN ('plpgsql', 'sql')"
                 ),
-                {"names": sorted(CREDITOR_1218_HELPERS)},
+                {"names": sorted(expected_creditor_helpers)},
             )
         ).all()
         shapes = {
@@ -262,9 +341,12 @@ async def inspect_amex_direct_schema(
             ).hexdigest()
             for name, args, body in creditor_helpers
         }
-        for name, (args, body_hash) in CREDITOR_1218_HELPERS.items():
+        for name, (args, body_hash) in expected_creditor_helpers.items():
             if shapes.get((name, args)) != body_hash:
                 errors.append(f"{name}: incompatible creditor helper body")
+    expected_indexes = EXPECTED_INDEXES | (
+        CORRECTION_INDEXES if corrections_enabled else {}
+    )
     indexes = (
         await session.execute(
             text(
@@ -275,11 +357,11 @@ async def inspect_amex_direct_schema(
                 "JOIN pg_namespace n ON n.oid=c.relnamespace "
                 "WHERE n.nspname=current_schema() AND ic.relname=ANY(:names)"
             ),
-            {"names": sorted(EXPECTED_INDEXES)},
+            {"names": sorted(expected_indexes)},
         )
     ).all()
     installed_indexes = {row[1]: row for row in indexes}
-    for name, expected in EXPECTED_INDEXES.items():
+    for name, expected in expected_indexes.items():
         row = installed_indexes.get(name)
         # Namespace alone varies between isolated verification and production.
         if row is None or row[0] != expected[0] or not row[2] or not row[3]:
@@ -330,6 +412,15 @@ async def inspect_amex_direct_schema(
             EXPECTED_SETTLEMENT_TEXT_VIEW_HASHES[name],
         }:
             errors.append(name + ": incompatible settlement view definition")
+    if corrections_enabled:
+        errors.extend(await _inspect_correction_views(session, CORRECTION_VIEW_HASHES))
+        errors.extend(
+            await _inspect_correction_privileges(
+                session,
+                CREDITOR_1218_TABLES | {CORRECTION_TABLE},
+                CORRECTION_VIEW_HASHES.keys() | {CORRECTION_AUTHORITY_TABLE},
+            )
+        )
     result = {
         "ready": not missing and not missing_triggers and not errors,
         "missing_columns": missing,
@@ -338,3 +429,56 @@ async def inspect_amex_direct_schema(
     if errors:
         result["schema_errors"] = sorted(set(errors))
     return result
+
+
+async def _inspect_correction_views(
+    session: AsyncConnection | AsyncSession, expected: dict[str, str]
+) -> list[str]:
+    rows = await session.execute(
+        text(
+            "SELECT c.relname, pg_get_viewdef(c.oid, true), n.nspname "
+            "FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace "
+            "WHERE n.nspname=current_schema() AND c.relname=ANY(:names) "
+            "AND c.relkind='v'"
+        ),
+        {"names": sorted(expected)},
+    )
+    actual = {
+        name: hashlib.sha256(
+            _catalog_check(definition.replace(schema + ".", "")).encode()
+        ).hexdigest()
+        for name, definition, schema in rows
+    }
+    return [
+        f"{name}: incompatible correction view definition"
+        for name, digest in expected.items()
+        if actual.get(name) != digest
+    ]
+
+
+async def _inspect_correction_privileges(
+    session: AsyncConnection | AsyncSession,
+    append_only: frozenset[str],
+    read_only: set[str],
+) -> list[str]:
+    rows = await session.execute(
+        text(
+            "SELECT c.relname, "
+            "has_table_privilege(c.oid, 'SELECT'), "
+            "has_table_privilege(c.oid, 'INSERT'), "
+            "(has_any_column_privilege(c.oid, 'UPDATE,REFERENCES') OR "
+            "has_table_privilege(c.oid, 'DELETE,TRUNCATE,TRIGGER') OR "
+            "has_table_privilege(c.oid, 'SELECT WITH GRANT OPTION,INSERT WITH GRANT OPTION') OR "
+            "has_any_column_privilege(c.oid, 'INSERT') AND c.relname=ANY(:read_only)) "
+            "FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace "
+            "WHERE n.nspname=current_schema() AND c.relname=ANY(:names) "
+            "AND c.relowner <> (SELECT oid FROM pg_roles WHERE rolname=current_user) "
+            "AND NOT (SELECT rolsuper FROM pg_roles WHERE rolname=current_user)"
+        ),
+        {"names": sorted(append_only | read_only), "read_only": sorted(read_only)},
+    )
+    return [
+        f"{name}: incompatible correction runtime privileges"
+        for name, select_allowed, insert_allowed, mutable in rows
+        if not select_allowed or insert_allowed != (name in append_only) or mutable
+    ]
