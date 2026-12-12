@@ -242,6 +242,10 @@ from ..services.documento_workflow_service import (
     transition_documento_workflow,
     validate_informe_surplus_before_submission,
 )
+from ..services.document_reporting_filters import (
+    WITHOUT_EDITION,
+    DocumentReportingFilters,
+)
 from ..services.reimbursement_payment_run_service import (
     ensure_approved_informe_reimbursement_for_payment_run,
     get_informe_reimbursement_payment_readiness,
@@ -32415,6 +32419,7 @@ def _documentos_todos_reporting_row_values(
         "tipo_documento": getattr(documento, "tipo", None) or "—",
         "tipo_solicitud": _documentos_todos_reporting_type(documento),
         "torneo": torneo_display,
+        "edicion": getattr(documento, "edicion", None),
         "fase": str(fase_display),
         "solicitante": parties["solicitante"],
         "beneficiario": parties["beneficiario"],
@@ -32443,6 +32448,7 @@ def _documentos_todos_reporting_row_values(
         "situacion": _documentos_todos_reporting_situation(documento),
         "estado": getattr(documento, "estado", None) or "—",
         "creado": format_value(getattr(documento, "creado_en", None)),
+        "fecha_creacion": to_mexico_city_date(getattr(documento, "creado_en", None)),
         "enviado": (
             format_value(getattr(documento, "enviado_en", None))
             if getattr(documento, "enviado_en", None)
@@ -32496,7 +32502,7 @@ def _documento_gasto_concepto_matches(q_filter: str):
     )
 
 
-@router.get("/documentos/todos", response_class=HTMLResponse)
+@router.get("/documentos/todos", response_class=HTMLResponse, response_model=None)
 async def documentos_todos(
     request: Request,
     session: AsyncSession = Depends(get_db_session),
@@ -32509,7 +32515,10 @@ async def documentos_todos(
     empleado_nombre: Optional[str] = None,
     q: Optional[str] = None,
     situacion: Optional[str] = None,
-) -> str:
+    edicion: Optional[str] = None,
+    fecha_desde: Optional[str] = None,
+    fecha_hasta: Optional[str] = None,
+) -> str | HTMLResponse:
     """
     Global view of all documentos with optional filters.
 
@@ -32521,6 +32530,16 @@ async def documentos_todos(
 
     if not _can_view_documentos_todos(current_empleado):
         raise HTTPException(status_code=403, detail="Access denied. Insufficient permissions.")
+
+    try:
+        report_filters = DocumentReportingFilters.parse(edicion, fecha_desde, fecha_hasta)
+    except ValueError as exc:
+        return HTMLResponse(
+            '<main lang="es"><h1>Todos los Documentos</h1>'
+            f'<p role="alert">{escape(str(exc))}</p>'
+            '<a href="/documentos/todos">Volver a los filtros</a></main>',
+            status_code=422,
+        )
 
     # Keep direct route calls (including unit tests) equivalent to FastAPI's
     # resolved Query(None) values.
@@ -32612,11 +32631,29 @@ async def documentos_todos(
     if filters:
         query = query.where(and_(*filters))
 
+    period_conditions = report_filters.conditions()
+    if period_conditions:
+        authorized_documents = query.subquery()
+        editions = await session.execute(
+            select(authorized_documents.c.edicion).distinct()
+        )
+        available_editions = {year for year in editions.scalars() if year is not None}
+        query = query.where(*period_conditions)
+
     # Order by most recent first
     query = query.order_by(Documento.creado_en.desc())
 
     result = await session.execute(query)
     documentos = result.scalars().all()
+    if not period_conditions:
+        available_editions = {
+            year
+            for documento in documentos
+            if (year := getattr(documento, "edicion", None)) is not None
+        }
+    if isinstance(report_filters.edition, int):
+        available_editions.add(report_filters.edition)
+
     filter_options = {
         "torneo": [_approval_history_torneo(documento) for documento in documentos],
         "concepto": [_approval_history_budget_concept(documento) for documento in documentos],
@@ -32624,6 +32661,22 @@ async def documentos_todos(
         "tipo": [_approval_history_display_value(documento.tipo) for documento in documentos],
         "estado": [_approval_history_display_value(documento.estado) for documento in documentos],
     }
+    if period_conditions:
+        for field, selected_values in (
+            ("torneo", torneo),
+            ("concepto", concepto),
+            ("beneficiario", beneficiario),
+            ("tipo", tipo),
+            ("estado", estado),
+        ):
+            options = filter_options[field]
+            known = {_normalize_filter_value(option) for option in options}
+            for value in selected_values or ():
+                option = value.strip()
+                normalized = _normalize_filter_value(option)
+                if normalized and normalized not in known:
+                    options.append(option)
+                    known.add(normalized)
     documentos = [
         documento
         for documento in documentos
@@ -32674,7 +32727,7 @@ async def documentos_todos(
         monto_presupuestal_sort = _sort_value_attr(
             row_values["monto_presupuestal_valor"], kind="money"
         )
-        creado_sort = _sort_value_attr(getattr(documento, "creado_en", None), kind="date")
+        creado_sort = _sort_value_attr(row_values["fecha_creacion"], kind="date")
         enviado_sort = _sort_value_attr(getattr(documento, "enviado_en", None), kind="date")
         aprobado_sort = _sort_value_attr(getattr(documento, "aprobado_en", None), kind="date")
         pagado_sort = _sort_value_attr(getattr(documento, "pagado_en", None), kind="date")
@@ -32687,6 +32740,7 @@ async def documentos_todos(
             <td>{escape(row_values["tipo_documento"])}</td>
             <td>{escape(row_values["tipo_solicitud"])}</td>
             <td>{escape(row_values["torneo"])}</td>
+            <td>{escape(str(row_values["edicion"] if row_values["edicion"] is not None else "Sin edición"))}</td>
             <td>{escape(row_values["fase"])}</td>
             <td>{escape(row_values["solicitante"])}</td>
             <td>{escape(row_values["beneficiario"])}</td>
@@ -32700,7 +32754,7 @@ async def documentos_todos(
             <td>{escape(row_values["currency"])}</td>
             <td>{escape(row_values["situacion"])}</td>
             <td>{escape(row_values["estado"])}</td>
-            <td data-sort-value="{escape(creado_sort)}">{row_values["creado"]}</td>
+            <td data-sort-value="{escape(creado_sort)}">{escape(creado_sort or "—")}</td>
             <td data-sort-value="{escape(enviado_sort)}">{row_values["enviado"]}</td>
             <td data-sort-value="{escape(aprobado_sort)}">{row_values["aprobado"]}</td>
             <td data-sort-value="{escape(pagado_sort)}">{row_values["pagado"]}</td>
@@ -32710,23 +32764,11 @@ async def documentos_todos(
         </tr>
         """
 
-    bulk_params = {
-        key: value
-        for key, value in {
-            "q": q_value,
-            "estado": estado or [],
-            "tipo": tipo or [],
-            "torneo": torneo or [],
-            "concepto": concepto or [],
-            "beneficiario": beneficiario or [],
-            "situacion": situacion_value,
-            "empleado_nombre": (empleado_nombre or "").strip(),
-        }.items()
-        if value
-    }
-    bulk_href = "/documentos/todos/exportar-exceles.zip"
-    if bulk_params:
-        bulk_href = f"{bulk_href}?{urlencode(bulk_params, doseq=True)}"
+    report_params = report_filters.query_params()
+    selected_edition = report_params.get("edicion", "")
+    edition_options = _approval_history_select_options(
+        (str(year) for year in available_editions), {selected_edition}
+    )
     documents_amount_totals = _documentos_amount_totals_by_currency(documentos)
     active_filter_count = sum(
         1
@@ -32739,6 +32781,8 @@ async def documentos_todos(
             selected_beneficiario,
             situacion_value,
             (empleado_nombre or "").strip(),
+            selected_edition,
+            report_filters.created_from or report_filters.created_through,
         )
         if value
     )
@@ -32772,6 +32816,22 @@ async def documentos_todos(
             <div>
                 <label for="todos_torneo" style="display: block; margin-bottom: 5px; font-weight: bold; color: #333;">Torneo:</label>
                 <select name="torneo" id="todos_torneo" multiple size="4">{_approval_history_select_options(filter_options["torneo"], selected_torneo)}</select>
+            </div>
+            <div>
+                <label for="todos_edicion">Edición</label>
+                <select name="edicion" id="todos_edicion">
+                    <option value="">Todas las ediciones</option>
+                    <option value="{WITHOUT_EDITION}" {'selected' if selected_edition == WITHOUT_EDITION else ''}>Sin edición</option>
+                    {edition_options}
+                </select>
+            </div>
+            <div>
+                <label for="todos_fecha_desde">Fecha de creación desde (CDMX)</label>
+                <input type="date" name="fecha_desde" id="todos_fecha_desde" value="{escape(report_params.get('fecha_desde', ''))}">
+            </div>
+            <div>
+                <label for="todos_fecha_hasta">Fecha de creación hasta (CDMX)</label>
+                <input type="date" name="fecha_hasta" id="todos_fecha_hasta" value="{escape(report_params.get('fecha_hasta', ''))}">
             </div>
             <div>
                 <label for="todos_concepto" style="display: block; margin-bottom: 5px; font-weight: bold; color: #333;">Concepto presupuestal:</label>
@@ -32818,7 +32878,6 @@ async def documentos_todos(
             <div class="meta-card">
                 <span>Filtros activos</span>
                 <strong>{active_filter_count}</strong>
-                <small>El monto cambia al filtrar por estado, tipo, situación o búsqueda.</small>
             </div>
         </div>
     """
@@ -32833,6 +32892,7 @@ async def documentos_todos(
             "empleado_nombre": (empleado_nombre or "").strip(),
             "q": q_value,
             "situacion": situacion_value,
+            **report_params,
         }.items()
         if value
     }
@@ -32875,7 +32935,7 @@ async def documentos_todos(
                     </div>
             {f'''
             <div class="table-shell">
-                <table data-sortable-table data-default-sort-index="11" data-default-sort-dir="desc">
+                <table data-sortable-table data-default-sort-index="12" data-default-sort-dir="desc">
                     <thead>
                         <tr>
                             <th data-sort-key="numero_referencia" data-sort-type="text">Número de Referencia</th>
@@ -32884,6 +32944,7 @@ async def documentos_todos(
                             <th data-sort-key="tipo" data-sort-type="text">Tipo</th>
                             <th data-sort-key="tipo_solicitud" data-sort-type="text">Tipo solicitud</th>
                             <th data-sort-key="torneo" data-sort-type="text">Torneo</th>
+                            <th data-sort-key="edicion" data-sort-type="number">Edición</th>
                             <th data-sort-key="fase" data-sort-type="text">Fase</th>
                             <th data-sort-key="solicitante" data-sort-type="text">Solicitante</th>
                             <th data-sort-key="beneficiario" data-sort-type="text">Beneficiario</th>
@@ -32897,7 +32958,7 @@ async def documentos_todos(
                             <th data-sort-key="moneda" data-sort-type="text">Moneda</th>
                             <th data-sort-key="situacion" data-sort-type="text">Situación</th>
                             <th data-sort-key="estado" data-sort-type="text">Estado</th>
-                            <th data-sort-key="creado" data-sort-type="date">Creado</th>
+                            <th data-sort-key="creado" data-sort-type="date">Creado (CDMX)</th>
                             <th data-sort-key="enviado" data-sort-type="date">Enviado</th>
                             <th data-sort-key="aprobado" data-sort-type="date">Aprobado</th>
                             <th data-sort-key="pagado" data-sort-type="date">Pagado</th>
@@ -32938,10 +32999,18 @@ async def _query_documentos_todos_for_export(
     empleado_nombre: Optional[str] = None,
     q: Optional[str] = None,
     situacion: Optional[str] = None,
+    edicion: Optional[str] = None,
+    fecha_desde: Optional[str] = None,
+    fecha_hasta: Optional[str] = None,
     limit: Optional[int] = 500,
 ) -> list[Documento]:
     if not _can_view_documentos_todos(current_empleado):
         raise HTTPException(status_code=403, detail="Access denied. Insufficient permissions.")
+
+    try:
+        report_filters = DocumentReportingFilters.parse(edicion, fecha_desde, fecha_hasta)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
     query_stmt = select(Documento).options(
         selectinload(Documento.empleado),
@@ -32983,7 +33052,7 @@ async def _query_documentos_todos_for_export(
             Documento.cuenta_gastos_id == cuenta_alias.id,
         )
 
-    filters = []
+    filters = report_filters.conditions()
     if alicia_operations_observer:
         filters.append(_operations_reference_document_filter())
     if scope_dept:
@@ -33052,6 +33121,8 @@ def _documentos_reporting_xlsx_response(
     ]
     if include_history:
         headers = ["Fecha", "Acción", *headers, "Comentario"]
+    else:
+        headers.extend(("Edición", "Fecha de creación"))
     workbook = Workbook()
     worksheet = workbook.active
     worksheet.title = title[:31]
@@ -33074,6 +33145,11 @@ def _documentos_reporting_xlsx_response(
                 row.get("fecha_evento", "—"), row.get("accion_evento", "—"),
                 *values, row.get("comentario_evento", "-"),
             ]
+        else:
+            edition = row.get("edicion")
+            values.extend(
+                (edition if edition is not None else "Sin edición", row.get("fecha_creacion"))
+            )
         worksheet.append(
             [
                 _safe_spreadsheet_cell_text(value) if isinstance(value, str) else value
@@ -33083,6 +33159,8 @@ def _documentos_reporting_xlsx_response(
         currency_format = f'"{row["currency"]}" #,##0.00'
         worksheet.cell(row=row_index, column=total_column).number_format = currency_format
         worksheet.cell(row=row_index, column=budget_column).number_format = currency_format
+        if not include_history:
+            worksheet.cell(row=row_index, column=len(headers)).number_format = "yyyy-mm-dd"
     worksheet.freeze_panes = "A2"
     worksheet.auto_filter.ref = worksheet.dimensions
     for column in worksheet.columns:
@@ -33113,11 +33191,15 @@ async def documentos_todos_exportar_xlsx(
     empleado_nombre: Optional[str] = None,
     q: Optional[str] = None,
     situacion: Optional[str] = None,
+    edicion: Optional[str] = None,
+    fecha_desde: Optional[str] = None,
+    fecha_hasta: Optional[str] = None,
 ) -> Response:
     documentos = await _query_documentos_todos_for_export(
         session, current_empleado, estado=estado, tipo=tipo, torneo=torneo,
         concepto=concepto, beneficiario=beneficiario,
-        empleado_nombre=empleado_nombre, q=q, situacion=situacion, limit=None,
+        empleado_nombre=empleado_nombre, q=q, situacion=situacion,
+        edicion=edicion, fecha_desde=fecha_desde, fecha_hasta=fecha_hasta, limit=None,
     )
     aprobador_by_doc = await fetch_documento_aprobador_display_batch(session, documentos)
     cfdi_reports_by_id = await _document_cfdi_reports_by_id(session, documentos)
@@ -33149,6 +33231,9 @@ async def documentos_todos_exportar_exceles_zip(
     empleado_nombre: Optional[str] = None,
     q: Optional[str] = None,
     situacion: Optional[str] = None,
+    edicion: Optional[str] = None,
+    fecha_desde: Optional[str] = None,
+    fecha_hasta: Optional[str] = None,
 ) -> Response:
     """Export the same individual Excel documents in a single ZIP, honoring filters."""
     documentos = await _query_documentos_todos_for_export(
@@ -33162,6 +33247,9 @@ async def documentos_todos_exportar_exceles_zip(
         empleado_nombre=empleado_nombre,
         q=q,
         situacion=situacion,
+        edicion=edicion,
+        fecha_desde=fecha_desde,
+        fecha_hasta=fecha_hasta,
         limit=None,
     )
     buffer = io.BytesIO()
