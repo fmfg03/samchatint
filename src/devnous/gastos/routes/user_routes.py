@@ -40089,7 +40089,7 @@ async def ver_documento(
         close_linked_informe_html = f"""
         <form method="POST" action="/informes-de-gastos/{documento.cuenta_gastos_id}/cerrar" class="inline-form">
             <input type="hidden" name="next" value="/documentos/{documento_id}">
-            <button type="submit" class="button warning" onclick="return confirm('¿Cerrar este informe de gastos y enviarlo para aprobación?')">Cerrar informe</button>
+            <button type="submit" class="button primary" onclick="return confirm('¿Enviar este informe de gastos para aprobación?')">Enviar</button>
         </form>
         """
 
@@ -40368,7 +40368,7 @@ async def ver_documento(
                 </div>
                 ''' if (expenses or documento.tipo == 'SOLICITUD') else ''}
 
-                <!-- Cerrar informe / Enviar para aprobación -->
+                <!-- Enviar informe para aprobación -->
                 {close_linked_informe_html}
                 {cancel_linked_informe_html}
                 {f'''<form method="POST" action="/documentos/{documento_id}/enviar" class="inline-form">
@@ -44755,7 +44755,7 @@ async def cuenta_de_gastos_detail(
         and cuenta.estado in {"abierta", "cerrada"}
     )
 
-    # Shared "Cerrar informe" form. When there is saldo a favor del beneficiario
+    # Shared "Enviar" form (POST /cerrar). When there is saldo a favor del beneficiario
     # (saldo < 0), embed a bank-account selector so closing also generates a
     # reembolso SOLICITUD de transferencia for the chosen account.
     cerrar_informe_form_html = ""
@@ -44791,18 +44791,18 @@ async def cuenta_de_gastos_detail(
                 '<select name="proveedor_cliente_id" required '
                 f'style="min-width:260px;padding:6px;">{bank_options_html}</select>'
                 "</div>"
-                '<button type="submit" class="button warning" '
-                "onclick=\"return confirm('¿Cerrar este informe de gastos y enviarlo "
-                "para aprobación? Se generará una solicitud de transferencia por el "
-                "saldo a favor del beneficiario.')\">Cerrar informe</button>"
+                '<button type="submit" class="button primary" '
+                "onclick=\"return confirm('¿Enviar este informe de gastos para "
+                "aprobación? Se generará una solicitud de transferencia por el "
+                "saldo a favor del beneficiario.')\">Enviar</button>"
                 "</form>"
             )
         else:
             cerrar_informe_form_html = (
                 f'<form method="POST" action="/informes-de-gastos/{cuenta.id}/cerrar" '
-                'style="display:inline;"><button type="submit" class="button warning" '
-                "onclick=\"return confirm('¿Cerrar este informe de gastos y enviarlo "
-                "para aprobación?')\">Cerrar informe</button></form>"
+                'style="display:inline;"><button type="submit" class="button primary" '
+                "onclick=\"return confirm('¿Enviar este informe de gastos para "
+                "aprobación?')\">Enviar</button></form>"
             )
 
     cancelar_borrador_form_html = ""
@@ -45048,7 +45048,7 @@ async def cuenta_de_gastos_detail(
         {papel_poliza_html}
         {coi_actions_html}
         {diot_actions_html}
-        {f'<a href="/informes-de-gastos/{cuenta.id}/editar" class="button primary">Editar informe</a>' if _can_manage_cuenta and _can_edit_cuenta_before_budget_assignment(cuenta, informe_doc) else ''}
+        {f'<a href="/informes-de-gastos/{cuenta.id}/editar" class="button secondary">Editar informe</a>' if _can_manage_cuenta and _can_edit_cuenta_before_budget_assignment(cuenta, informe_doc) else ''}
         {devolver_sobrante_actions_html}
         {cerrar_informe_form_html}
         {cancelar_borrador_form_html}
