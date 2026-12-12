@@ -14,7 +14,7 @@ from fastapi.responses import JSONResponse, RedirectResponse, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.datastructures import FormData, UploadFile
 
-from ..models import Empleado
+from ..models import AmexCardAccount, Empleado
 from ..services import amex_direct_account_treatment_service as treatments
 from ..services import amex_direct_accounting_service as accounting
 from ..services import amex_direct_budget_service as budget
@@ -29,7 +29,20 @@ from ..services import amex_direct_status_service as status
 from ..services import amex_direct_suggestion_service as suggestions
 from ..services import amex_expense_account_settlement_service as settlements
 from ..services import amex_partner_payroll_service as partner_payroll
-from ..services.amex_direct_common import DirectSchemaUnavailable
+from ..services.amex_direct_common import (
+    DirectAccessError,
+    DirectConflict,
+    DirectResult,
+    DirectSchemaUnavailable,
+    authorize,
+    load_items,
+    require_unfrozen,
+)
+from ..services.amex_direct_effective_source_service import load_effective_sources
+from ..services.amex_direct_statement_grants import (
+    can_try_statement_grant,
+    load_granted_statement,
+)
 from . import dependencies
 from .admin_amex_accounting_routes import (
     FINANCE_AMEX_ROLES,
@@ -53,6 +66,13 @@ BASE = "/admin/contabilidad/amex/estados"
 QUEUE = "/documentos/control-presupuestal/amex-directo"
 _CSRF_KEY = "amex_direct_csrf"
 _MAX_BYTES = 10 * 1024 * 1024
+_CREDIT_EXCLUSION_CONFIRMATION = (
+    "Declaro que este crédito no es un nuevo gasto; no registro un pago"
+)
+_PRIVATE_RESPONSE_HEADERS = {
+    "Cache-Control": "no-store",
+    "X-Content-Type-Options": "nosniff",
+}
 PARTNER_PAYROLL_PATH = BASE + "/{import_id}/directo/nomina-1218/{item_id}"
 CREDITOR_1218_INBOX = dependencies.CREDITOR_1218_INBOX_PATH
 CREDITOR_1218_SEND = BASE + "/{import_id}/directo/acreedores-1218/enviar"
@@ -605,7 +625,7 @@ def _html(
     return Response(
         page,
         media_type="text/html",
-        headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"},
+        headers=_PRIVATE_RESPONSE_HEADERS,
     )
 
 
@@ -641,6 +661,13 @@ def _is_finance(actor: Empleado) -> bool:
 
 def _actor_id(actor: Empleado) -> UUID:
     return UUID(str(actor.id))
+
+
+def _may_use_statement_grant(request: Request, actor: Empleado) -> bool:
+    return not (
+        getattr(actor, "impersonator_empleado_id", None)
+        or request.session.get("impersonator_empleado_id")
+    )
 
 
 async def _call(awaitable):
@@ -1198,6 +1225,113 @@ def _row(
     )
 
 
+async def _granted_statement_page(
+    session: AsyncSession, request: Request, actor_id: UUID, import_id: UUID
+) -> Response:
+    """Render the authorized statement without loading adjacent accounting actions."""
+    statement, state, fiscal_context, grant = await load_granted_statement(
+        session, actor_id=actor_id, import_id=import_id
+    )
+    version = _source_version(state)
+    if request.query_params.get("workspace_poll") == "1":
+        return JSONResponse(
+            {"source_version": version}, headers=_PRIVATE_RESPONSE_HEADERS
+        )
+
+    frozen = False
+    try:
+        await require_unfrozen(session, import_id)
+    except DirectConflict as exc:
+        if str(exc) != "direct_cut_immutable":
+            raise
+        frozen = True
+    can_confirm = not frozen
+    if can_confirm:
+        try:
+            await authorize(session, actor_id, "excluir_credito", finance=True)
+        except DirectAccessError:
+            can_confirm = False
+
+    card = await session.get(AmexCardAccount, statement.card_account_id)
+    items = {item.id: item for item in await load_items(session, import_id)}
+    sources = await load_effective_sources(session, import_id)
+    currency = _text(fiscal_context.currency)
+    movement_labels = {
+        "debit": "Cargo",
+        "credit": "Abono",
+        "unknown": "Signo desconocido",
+        "skipped": "Fila omitida",
+    }
+    rows = []
+    for source in sorted(
+        sources.values(), key=lambda row: row.source_json["row_number"]
+    ):
+        row = source.source_json
+        item = items.get(source.direct_item_id)
+        disposition = ""
+        if item is not None and grant.allows_credit(item, source):
+            if item.credit_excluded:
+                disposition = "Exclusión declarada"
+            elif can_confirm:
+                disposition = (
+                    _open(request, import_id, "excluir-credito", version)
+                    + _hidden("item_id", item.id)
+                    + '<label>Motivo<input name="reason" required></label>'
+                    + _confirm(_CREDIT_EXCLUSION_CONFIRMATION)
+                    + _submit("Declarar exclusión del crédito")
+                    + "</form>"
+                )
+        rows.append(
+            "<tr>"
+            f'<th scope="row">{_text(row["row_number"])}</th>'
+            f"<td>{_text(row.get('date'))}</td>"
+            f"<td>{_text(row.get('description'))}</td>"
+            f"<td>{movement_labels.get(source.movement_kind, 'Tipo pendiente')}</td>"
+            f"<td>{_text(source.raw_signed_amount)} {currency}</td>"
+            f"<td>{disposition}</td></tr>"
+        )
+
+    from .user_routes import _workspace_shell_styles
+
+    title = "Estado AMEX directo"
+    page = f"""<!doctype html><html lang="es"><head><meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>{title}</title><style>{_workspace_shell_styles(layout="data")}
+    .grant-table td {{overflow-wrap:anywhere;white-space:normal}}
+    .grant-table form label {{display:block;margin-bottom:.5rem}}
+    </style></head><body><main class="container">
+    <header class="surface"><h1>{title}</h1>
+    <p>{_text(getattr(card, "card_label", None))} · {_text(statement.period_start)}
+    a {_text(statement.period_end)}</p>
+    <p>Entidad {_text(fiscal_context.company_code)} · {currency}</p>
+    <p role="status">{escape(request.query_params.get("msg", ""))}</p>
+    {"<p>Corte cerrado. Puedes consultar los movimientos.</p>" if frozen else ""}
+    </header><section class="surface"><h2>Movimientos</h2>
+    <div class="table-shell grant-table"><table><thead><tr>
+    <th scope="col">Fila</th><th scope="col">Fecha</th><th scope="col">Concepto</th>
+    <th scope="col">Tipo</th><th scope="col">Importe con signo</th>
+    <th scope="col">Exclusión del abono</th></tr></thead><tbody>
+    {"".join(rows)}</tbody></table></div></section></main></body></html>"""
+    return Response(page, media_type="text/html", headers=_PRIVATE_RESPONSE_HEADERS)
+
+
+async def _statement_for_display(
+    session: AsyncSession, request: Request, actor: Empleado, import_id: UUID
+) -> DirectResult | Response:
+    actor_id = _actor_id(actor)
+    try:
+        return await context.list_direct_statement(
+            session, actor_id=actor_id, import_id=import_id
+        )
+    except (DirectAccessError, DirectConflict) as exc:
+        if not (
+            can_try_statement_grant(exc, actor_id=actor_id, import_id=import_id)
+            and _may_use_statement_grant(request, actor)
+        ):
+            raise
+        return await _granted_statement_page(session, request, actor_id, import_id)
+
+
 @router.get(BASE + "/{import_id}/directo")
 async def direct_statement(
     import_id: UUID,
@@ -1209,20 +1343,15 @@ async def direct_statement(
     if not actor.activo:
         raise HTTPException(403, "La cuenta está inactiva.")
     finance = _is_finance(actor)
-    view = await _call(
-        context.list_direct_statement(
-            session, actor_id=_actor_id(actor), import_id=import_id
-        )
-    )
+    view = await _call(_statement_for_display(session, request, actor, import_id))
+    if isinstance(view, Response):
+        return view
     if view.statement is None:
         raise HTTPException(404, "Estado no disponible.")
     if request.query_params.get("workspace_poll") == "1":
         return JSONResponse(
             {"source_version": _source_version(view)},
-            headers={
-                "Cache-Control": "no-store",
-                "X-Content-Type-Options": "nosniff",
-            },
+            headers=_PRIVATE_RESPONSE_HEADERS,
         )
     classification_allowed = True
     try:
@@ -1820,9 +1949,7 @@ def _exception_forms(request: Request, import_id: UUID, view) -> str:
         body += _open(request, import_id, "excluir-credito", _source_version(view))
         body += f'<label>Crédito<select name="item_id" required><option value="">Selecciona crédito</option>{credits}</select></label><label>Motivo<input name="reason" required></label>'
         body += (
-            _confirm(
-                "Declaro que este crédito no es un nuevo gasto; no registro un pago"
-            )
+            _confirm(_CREDIT_EXCLUSION_CONFIRMATION)
             + _submit("Declarar exclusión del crédito")
             + "</form>"
         )
@@ -2882,6 +3009,7 @@ async def direct_action(
                     expected_source_version=version,
                     reason=_value(form, "reason", required=True),
                     confirmed=_confirmed(form),
+                    allow_statement_grant=_may_use_statement_grant(request, actor),
                 )
             )
         elif action == "cuenta-gastos":
