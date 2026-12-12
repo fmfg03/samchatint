@@ -311,7 +311,7 @@ async def test_cleanup_route_applies_and_preserves_server_filters(monkeypatch) -
     )
 
     html = await admin_routes.gastos_sin_cuenta_contable(
-        Request({"type": "http", "query_string": b""}),
+        Request({"type": "http", "query_string": b"", "session": {}}),
         Session(),
         period="2026-09",
         bi_year="2026",
@@ -321,9 +321,12 @@ async def test_cleanup_route_applies_and_preserves_server_filters(monkeypatch) -
         issue="fiscal",
         focus_expense_id="no-es-uuid",
         document_id=None,
-        current_empleado=SimpleNamespace(),
+        current_empleado=SimpleNamespace(id="fixture-finanzas"),
     )
 
+    assert 'id="cleanup-charge-batch"' in html
+    assert 'data-actor="fixture-finanzas"' in html
+    assert "/static/js/cleanup_charge_batch.js" in html
     assert captured["search_q"] == "I-26000012"
     assert captured["document_type"] == "informe"
     assert captured["issue_type"] == "fiscal"
@@ -337,7 +340,7 @@ async def test_cleanup_route_applies_and_preserves_server_filters(monkeypatch) -
 
     document_id = "81000000-0000-0000-0000-000000000001"
     document_html = await admin_routes.gastos_sin_cuenta_contable(
-        Request({"type": "http", "query_string": b""}),
+        Request({"type": "http", "query_string": b"", "session": {}}),
         Session(),
         period="2026-09",
         bi_year=None,
@@ -347,7 +350,7 @@ async def test_cleanup_route_applies_and_preserves_server_filters(monkeypatch) -
         issue="all",
         focus_expense_id=None,
         document_id=document_id,
-        current_empleado=SimpleNamespace(),
+        current_empleado=SimpleNamespace(id="fixture-finanzas"),
     )
     scope_sql = " ".join(str(item) for item in captured["extra_conditions"])
     assert "expense_reports.documento_id" in scope_sql

@@ -564,6 +564,24 @@ async def safe_build_cleanup_preview(
         }
 
 
+async def ensure_cleanup_expense_editable(
+    session: AsyncSession, expense: ExpenseReport
+) -> None:
+    """Preserve the accounting cleanup protection for posted partial reports."""
+    if getattr(expense, "informe_documento_id", None):
+        from ..models import Documento
+
+        owner = await session.get(Documento, expense.informe_documento_id)
+        if (
+            owner is not None
+            and getattr(owner, "informe_origen_id", None)
+            and owner.estado == "aprobado"
+        ):
+            raise ValueError(
+                "La comprobación parcial ya está contabilizada; no puede reclasificarse sin reversión."
+            )
+
+
 async def save_expense_cleanup(
     session: AsyncSession,
     expense_id: UUID,
@@ -592,18 +610,7 @@ async def save_expense_cleanup(
     if expense is None:
         raise ValueError("Gasto no encontrado")
 
-    if getattr(expense, "informe_documento_id", None):
-        from ..models import Documento
-
-        owner = await session.get(Documento, expense.informe_documento_id)
-        if (
-            owner is not None
-            and getattr(owner, "informe_origen_id", None)
-            and owner.estado == "aprobado"
-        ):
-            raise ValueError(
-                "La comprobación parcial ya está contabilizada; no puede reclasificarse sin reversión."
-            )
+    await ensure_cleanup_expense_editable(session, expense)
 
     if cuenta_contable_id:
         cuenta = await _load_active_account(
