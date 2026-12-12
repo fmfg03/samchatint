@@ -31,7 +31,7 @@ from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
 from fastapi import APIRouter, Request, Form, Depends, HTTPException, UploadFile, File, Query
 from fastapi.responses import HTMLResponse, RedirectResponse, Response, JSONResponse
 from sqlalchemy import select, func, and_, or_, text, exists
-from sqlalchemy.exc import ProgrammingError, OperationalError
+from sqlalchemy.exc import DBAPIError, ProgrammingError, OperationalError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased, selectinload, undefer
 
@@ -267,6 +267,12 @@ from ..services.project_authorization_service import (
     project_excludes_operations_reference,
     provisional_policy_active_sql,
     provisional_policy_is_active,
+)
+from ..services.supplier_advance_service import (
+    SUPPLIER_INVOICE_BUDGET_ASSIGNEE_ID,
+    can_assign_supplier_invoice_budget,
+    ensure_supplier_invoice_posting,
+    money as supplier_money,
 )
 from ..services.beneficiary_onboarding_service import (
     BENEFICIARY_ATTACHMENT_LABELS,
@@ -13168,7 +13174,7 @@ def _can_view_presupuestos(current_empleado: Empleado) -> bool:
 
 
 _BUDGET_CONTROL_EMPLOYEE_IDS = {
-    "e3d13040-2360-420f-98a1-516440ef63c3",  # Juan Pablo Lopez Romero
+    str(SUPPLIER_INVOICE_BUDGET_ASSIGNEE_ID),
 }
 
 _BUDGET_CONTROL_EMPLOYEE_EMAILS = {
@@ -29883,7 +29889,9 @@ async def _reject_control_presupuestal_document(
     actor: Empleado,
     motivo_rechazo: Optional[str] = None,
 ) -> Documento:
-    documento = await session.get(Documento, documento_id)
+    documento = await session.get(
+        Documento, documento_id, populate_existing=True, with_for_update=True
+    )
     if documento is None:
         raise DocumentoWorkflowValidationError("documento_not_found", "Documento not found")
     if documento.estado != "control_presupuestal":
@@ -29927,7 +29935,7 @@ async def documentos_control_presupuestal(
     current_empleado: Empleado = Depends(get_current_empleado),
     q: Optional[str] = None,
 ) -> str:
-    """Budget-control queue: classify documents before normal approval routing."""
+    """Budget-control queue for documents that need classification."""
     if not _is_budget_control_user(current_empleado):
         raise HTTPException(status_code=403, detail="Access denied. Insufficient permissions.")
 
@@ -29969,6 +29977,8 @@ async def documentos_control_presupuestal(
         )
         .order_by(Documento.creado_en.desc())
     )
+    if not can_assign_supplier_invoice_budget(current_empleado):
+        query = query.where(Documento.supplier_advance_id.is_(None))
     if q_value:
         q_filter = f"%{q_value}%"
         query = query.where(
@@ -30049,6 +30059,18 @@ async def documentos_control_presupuestal(
             empty_message=_budget_concept_empty_state(documento),
         )
         select_id = f"budget_concept_{item_key}".replace(":", "_")
+        assign_label = "Asignar y enviar"
+        amount_html = escape(row_values["monto_total"])
+        if getattr(documento, "supplier_advance_id", None):
+            currency = currency_for(documento)
+            invoice_total = format_currency(documento.supplier_invoice_total, currency)
+            payable = format_currency(documento.monto_total, currency)
+            amount_html = (
+                f"Factura {escape(invoice_total)}<br>"
+                f"<small>Saldo por pagar {escape(payable)}</small>"
+            )
+            if documento.monto_total == 0:
+                assign_label = "Asignar y cerrar"
         rows_html += f"""
         <tr>
             <td><input type="checkbox" name="budget_item_ids" value="{item_key}" aria-label="Seleccionar {escape(row_values['numero_referencia'])}"></td>
@@ -30058,7 +30080,7 @@ async def documentos_control_presupuestal(
             <td>{escape(row_values['solicitante'])}</td>
             <td>{escape(beneficiary_provider)}</td>
             <td>{escape(row_values['tipo_documento'])}</td>
-            <td class="budget-control-amount">{escape(row_values['monto_total'])}</td>
+            <td class="budget-control-amount">{amount_html}</td>
             <td class="budget-control-description">{escape(row_values['concepto'])}</td>
             <td class="budget-control-decision-cell">
                 <div class="budget-control-decision">
@@ -30067,7 +30089,7 @@ async def documentos_control_presupuestal(
                         <select id="{select_id}" name="budget_concept_id_{item_key}">{options}</select>
                     </div>
                     <div class="budget-control-decision-actions">
-                        <button type="submit" name="single_item_id" value="{item_key}" class="button primary" style="padding:8px 10px;font-size:12px;">Asignar y enviar</button>
+                        <button type="submit" name="single_item_id" value="{item_key}" class="button primary" style="padding:8px 10px;font-size:12px;">{assign_label}</button>
                         <button type="submit" name="reject_documento_id" value="{documento.id}" class="button secondary" style="padding:8px 10px;font-size:12px;">Rechazar</button>
                     </div>
                 </div>
@@ -30273,6 +30295,8 @@ async def _apply_control_presupuestal_assignment(
             undefer(Documento.fase),
         )
         .where(Documento.id == documento_id)
+        .with_for_update(of=Documento)
+        .execution_options(populate_existing=True)
     )
     documento = result.scalar_one_or_none()
     if documento is None:
@@ -30281,6 +30305,12 @@ async def _apply_control_presupuestal_assignment(
         raise DocumentoWorkflowValidationError(
             "invalid_estado",
             "El documento no está pendiente de Control Presupuestal.",
+        )
+    is_supplier_invoice = bool(getattr(documento, "supplier_advance_id", None))
+    if is_supplier_invoice and not can_assign_supplier_invoice_budget(actor):
+        raise DocumentoWorkflowValidationError(
+            "supplier_invoice_budget_assignee_required",
+            "Esta comprobación corresponde a Juan Pablo en Control Presupuestal.",
         )
     if _is_linked_personal_solicitud(documento):
         raise DocumentoWorkflowValidationError(
@@ -30307,33 +30337,53 @@ async def _apply_control_presupuestal_assignment(
     concept_uuid = UUIDType(str(budget_concept["id"]))
     documento.budget_concept_id = concept_uuid
     now = datetime.utcnow()
-    documento.estado = "enviado"
-    documento.enviado_en = now
-
-    if documento.tipo != "INFORME":
-        expense_filters = [ExpenseReport.documento_id == documento.id]
-        if documento.gasto_generado_id:
-            expense_filters.append(ExpenseReport.id == documento.gasto_generado_id)
-        expenses_result = await session.execute(
-            select(ExpenseReport).where(
-                or_(*expense_filters),
-                ExpenseReport.estado_gasto != "cancelado",
-            )
+    try:
+        closes_without_payment = (
+            is_supplier_invoice and supplier_money(documento.monto_total) == 0
         )
-        for expense in expenses_result.scalars().unique().all():
-            if not getattr(expense, "budget_concept_id", None):
-                expense.budget_concept_id = concept_uuid
+        if closes_without_payment:
+            posting = await ensure_supplier_invoice_posting(
+                session, documento=documento
+            )
+            if posting.status != "created" or documento.estado != "cerrado":
+                raise DocumentoWorkflowValidationError(
+                    "accounting_posting_pending",
+                    "No se pudo cerrar la comprobación. Revisa su configuración y "
+                    f"evidencia contable ({posting.reason or 'registro no disponible'}).",
+                )
+    except SolicitudValidationError as exc:
+        raise DocumentoWorkflowValidationError(exc.code, exc.user_message) from exc
 
-    await prepare_document_authorization_route(
-        session, documento, audit_actor_id=actor.id
-    )
+    concept_name = budget_concept.get("concept_name") or budget_concept_id
+    audit_comment = f"Concepto presupuestal asignado: {concept_name}"
+    if closes_without_payment:
+        audit_comment += ". Comprobación cubierta por el anticipo y cerrada sin transferencia."
+    else:
+        documento.estado = "enviado"
+        documento.enviado_en = now
+        if documento.tipo != "INFORME":
+            expense_filters = [ExpenseReport.documento_id == documento.id]
+            if documento.gasto_generado_id:
+                expense_filters.append(ExpenseReport.id == documento.gasto_generado_id)
+            expenses_result = await session.execute(
+                select(ExpenseReport).where(
+                    or_(*expense_filters),
+                    ExpenseReport.estado_gasto != "cancelado",
+                )
+            )
+            for expense in expenses_result.scalars().unique().all():
+                if not getattr(expense, "budget_concept_id", None):
+                    expense.budget_concept_id = concept_uuid
+        await prepare_document_authorization_route(
+            session, documento, audit_actor_id=actor.id
+        )
     session.add(
         Aprobacion(
             tipo_entidad="documento",
             entidad_id=documento.id,
             aprobador_id=actor.id,
             accion="asignar_partida_presupuestal",
-            comentario=f"Concepto presupuestal asignado: {budget_concept.get('concept_name') or budget_concept_id}",
+            comentario=audit_comment,
             fecha=now,
         )
     )
@@ -30496,6 +30546,24 @@ def _schedule_budget_control_release_notification(documento_id: UUIDType, actor_
         logger.exception("Failed to schedule Telegram notification after budget control release")
 
 
+def _budget_assignment_failure(
+    redirect_url: str, exc: DocumentoWorkflowValidationError | DBAPIError
+) -> RedirectResponse:
+    if isinstance(exc, DBAPIError):
+        if getattr(exc.orig, "sqlstate", None) != "40P01":
+            raise exc
+        exc = DocumentoWorkflowValidationError(
+            "budget_assignment_concurrent",
+            "Se cruzó otra operación. Vuelve a seleccionar las partidas e inténtalo de nuevo.",
+        )
+    if exc.code == "documento_not_found":
+        raise HTTPException(status_code=404, detail=exc.message)
+    return RedirectResponse(
+        url=_append_error_params(redirect_url, error=exc.code, error_msg=exc.message),
+        status_code=303,
+    )
+
+
 @router.post("/documentos/{documento_id}/control-presupuestal/asignar")
 async def asignar_control_presupuestal(
     documento_id: UUIDType,
@@ -30505,7 +30573,7 @@ async def asignar_control_presupuestal(
     budget_concept_id: str = Form(...),
     next: Optional[str] = Form(None),
 ) -> RedirectResponse:
-    """Assign budget concept and release the document to regular approval."""
+    """Assign budget and close or release the document according to its workflow."""
     if not _is_budget_control_user(current_empleado):
         raise HTTPException(status_code=403, detail="Access denied. Insufficient permissions.")
 
@@ -30523,19 +30591,17 @@ async def asignar_control_presupuestal(
             actor=current_empleado,
         )
         await session.commit()
-    except DocumentoWorkflowValidationError as exc:
+    except (DocumentoWorkflowValidationError, DBAPIError) as exc:
         await session.rollback()
-        status_code = 404 if exc.code == "documento_not_found" else 303
-        if status_code == 404:
-            raise HTTPException(status_code=404, detail=exc.message)
-        return RedirectResponse(
-            url=_append_error_params(redirect_url, error=exc.code, error_msg=exc.message),
-            status_code=303,
-        )
+        return _budget_assignment_failure(redirect_url, exc)
 
-    _schedule_budget_control_release_notification(documento.id, current_empleado.id)
+    if documento.estado == "cerrado":
+        message = "Concepto asignado. Comprobación cerrada sin pago adicional."
+    else:
+        _schedule_budget_control_release_notification(documento.id, current_empleado.id)
+        message = "Concepto asignado; documento enviado a aprobación."
     return RedirectResponse(
-        url=_append_success_params(redirect_url, success_msg="Concepto asignado; documento enviado a aprobación."),
+        url=_append_success_params(redirect_url, success_msg=message),
         status_code=303,
     )
 
@@ -30707,6 +30773,7 @@ async def asignar_control_presupuestal_lote(
         )
 
     released: set[UUIDType] = set()
+    closed_count = 0
     assigned_count = 0
     try:
         for kind, item_id, budget_concept_id in items:
@@ -30731,26 +30798,31 @@ async def asignar_control_presupuestal_lote(
                     budget_concept_id=budget_concept_id,
                     actor=current_empleado,
                 )
-                released.add(documento.id)
-                await _prepare_budget_gated_reimbursement_solicitudes(
-                    session,
-                    informe_doc=documento,
-                    actor=current_empleado,
-                )
+                if documento.estado == "cerrado":
+                    closed_count += 1
+                else:
+                    released.add(documento.id)
+                    await _prepare_budget_gated_reimbursement_solicitudes(
+                        session,
+                        informe_doc=documento,
+                        actor=current_empleado,
+                    )
             assigned_count += 1
         await session.commit()
-    except DocumentoWorkflowValidationError as exc:
+    except (DocumentoWorkflowValidationError, DBAPIError) as exc:
         await session.rollback()
-        if exc.code == "documento_not_found":
-            raise HTTPException(status_code=404, detail=exc.message)
-        return RedirectResponse(
-            url=_append_error_params(redirect_url, error=exc.code, error_msg=exc.message),
-            status_code=303,
-        )
+        return _budget_assignment_failure(redirect_url, exc)
 
     for documento_id in released:
         _schedule_budget_control_release_notification(documento_id, current_empleado.id)
-    if released:
+    if closed_count:
+        msg = (
+            f"{assigned_count} elemento(s) asignado(s). "
+            f"{closed_count} comprobación(es) cerrada(s) sin pago adicional."
+        )
+        if released:
+            msg += f" {len(released)} documento(s) enviado(s) a aprobación."
+    elif released:
         msg = f"{assigned_count} elemento(s) asignado(s); {len(released)} documento(s) liberado(s) a aprobación."
     else:
         msg = f"{assigned_count} partida(s) asignada(s). El informe se liberará cuando todas tengan concepto."

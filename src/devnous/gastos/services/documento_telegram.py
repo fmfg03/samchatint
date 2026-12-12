@@ -17,7 +17,7 @@ from uuid import UUID
 
 from sqlalchemy import and_, func, or_, select, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
-from sqlalchemy.orm import aliased, selectinload
+from sqlalchemy.orm import aliased, selectinload, undefer
 
 from ..models import CuentaDeGastos, Documento, Empleado, ExpenseReport
 from ..utils.mexico_city_dates import format_mexico_city_datetime
@@ -28,6 +28,7 @@ from .amex_expense_service import (
 )
 from .cuenta_settlement_service import compute_cuenta_saldo_adjustments
 from .documento_semantics import approval_subject_empleado, is_employee_reimbursement
+from .supplier_advance_service import SUPPLIER_INVOICE_BUDGET_ASSIGNEE_ID
 from .telegram_notify import schedule_fire_and_forget
 from .telegram_outbox_service import (
     create_outbox_entry,
@@ -49,7 +50,7 @@ TEMP_APPROVAL_ALERT_ACTOR_EMAIL = "otrujillo@plataformasports.com"
 WORKFLOW_NOTIFICATION_MONITOR_MINUTES = 5
 WORKFLOW_NOTIFICATION_ALERT_MATCHER = "francisco"
 BUDGET_CONTROL_NOTIFICATION_TYPE = "budget_control_pending"
-BUDGET_CONTROL_EMPLOYEE_IDS = frozenset({"e3d13040-2360-420f-98a1-516440ef63c3"})
+BUDGET_CONTROL_EMPLOYEE_IDS = frozenset({str(SUPPLIER_INVOICE_BUDGET_ASSIGNEE_ID)})
 BUDGET_CONTROL_EMPLOYEE_EMAILS = frozenset({"jlopez@plataformasports.com"})
 
 _notify_engine = None
@@ -767,6 +768,11 @@ def format_documento_resumen_es(
     elif documento.tipo == "SOLICITUD":
         ro = escape_markdown_light(str(context.get("referencia_operaciones") or "—"))
         monto_val = escape_markdown_light(str(context.get("monto_line") or "—"))
+        amount_label = (
+            "Saldo por pagar"
+            if getattr(documento, "supplier_advance_id", None)
+            else "Monto solicitado"
+        )
         lines = [
             *_leading_identity_lines(documento),
             f"*Documento* `{ref}` · *Tipo* {tipo}",
@@ -776,7 +782,7 @@ def format_documento_resumen_es(
             f"*Etapa / subproyecto* {etapa}",
             f"*Descripción / notas* {concepto}",
             f"*Referencia Operaciones* {ro}",
-            f"*Monto solicitado* {monto_val}",
+            f"*{amount_label}* {monto_val}",
         ]
     elif documento.tipo == "INFORME":
         monto_sol = escape_markdown_light(str(context.get("monto_solicitado") or "—"))
@@ -878,7 +884,10 @@ async def load_documento_for_telegram(
             ),
             selectinload(Documento.proveedor_cliente),
             selectinload(Documento.torneo),
-            selectinload(Documento.cuenta_gastos).selectinload(CuentaDeGastos.torneo),
+            selectinload(Documento.cuenta_gastos)
+            .undefer(CuentaDeGastos.fase)
+            .selectinload(CuentaDeGastos.torneo),
+            undefer(Documento.fase),
         )
         .where(Documento.id == documento_id)
     )
@@ -1096,7 +1105,12 @@ async def notify_budget_control_pending_document(
     """Notify Control Presupuestal that a document needs budget concept assignment."""
     if getattr(documento, "estado", None) != "control_presupuestal":
         return
-    recipients = await resolve_budget_control_notification_recipients(session)
+    is_supplier_invoice = bool(getattr(documento, "supplier_advance_id", None))
+    if is_supplier_invoice:
+        assignee = await session.get(Empleado, SUPPLIER_INVOICE_BUDGET_ASSIGNEE_ID)
+        recipients = [assignee] if assignee is not None and assignee.activo else []
+    else:
+        recipients = await resolve_budget_control_notification_recipients(session)
     if not recipients:
         return
 
@@ -1105,6 +1119,8 @@ async def notify_budget_control_pending_document(
     body = format_documento_resumen_es(
         documento, context=ctx, include_actions_hint=False
     )
+    if is_supplier_invoice:
+        body += f"\n*Total de la factura* {_fmt_mxn(documento.supplier_invoice_total)}"
     actor_name = getattr(actor, "nombre", None) or "-"
     message_text = (
         f"{header}\n\n"
@@ -1137,6 +1153,8 @@ async def notify_assigned_approver_new_request(
     documento: Documento,
 ) -> None:
     """Notify all required approvers for the current workflow route."""
+    if getattr(documento, "supplier_advance_id", None) and documento.estado != "enviado":
+        return
     recipients = await resolve_workflow_approval_notification_recipients(
         session, documento
     )

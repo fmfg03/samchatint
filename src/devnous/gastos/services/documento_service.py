@@ -9,7 +9,7 @@ import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from datetime import datetime, date
-from typing import Dict, Optional, Sequence
+from typing import Dict, Optional, Sequence, cast
 from types import SimpleNamespace
 from uuid import UUID
 
@@ -2149,13 +2149,23 @@ async def fetch_documento_aprobador_display_batch(
         provisional_policy_is_active,
     )
 
+    supplier_invoices_without_approval = {
+        cast(UUID, doc.id)
+        for doc in documentos
+        if getattr(doc, "supplier_advance_id", None)
+        and doc.estado in {"control_presupuestal", "cerrado"}
+        and doc.id not in latest_by_doc
+    }
     pending_ids = [
-        doc.id
+        cast(UUID, doc.id)
         for doc in documentos
         if doc.tipo in {"SOLICITUD", "INFORME"}
         and str(doc.estado).lower() in {"borrador", "enviado", "control_presupuestal"}
+        and doc.id not in supplier_invoices_without_approval
     ]
-    canonical_by_doc: Dict[UUID, str] = {}
+    canonical_by_doc: Dict[UUID, str] = dict.fromkeys(
+        supplier_invoices_without_approval, "—"
+    )
     if pending_ids and await provisional_policy_is_active(session):
         predicate = document_route_approver_sql(
             "label_document", include_supervisor=False
@@ -2171,7 +2181,7 @@ async def fetch_documento_aprobador_display_batch(
             ),
             {"document_ids": [str(value) for value in pending_ids]},
         )
-        canonical_by_doc = {value: "—" for value in pending_ids}
+        canonical_by_doc.update(dict.fromkeys(pending_ids, "—"))
         canonical_by_doc.update(
             {
                 UUID(str(row["documento_id"])): row["nombre"]
