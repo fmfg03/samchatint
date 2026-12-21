@@ -9442,19 +9442,34 @@ def _payment_proof_review_blocks_confirmation(review: Any) -> bool:
     return bool(getattr(review, "confirmation_blocked", False))
 
 
+def _payment_proof_conflict_snapshot(documento: Documento) -> dict[str, Any]:
+    """Capture conflict-page values before rollback expires the ORM object.
+
+    Reading ``documento`` attributes after ``await session.rollback()`` can
+    trigger a synchronous lazy refresh in async context (MissingGreenlet),
+    which hid the real conflict behind a generic upload error.
+    """
+    return {
+        "reference": str(getattr(documento, "numero_referencia", None) or documento.id),
+        "expected_amount": _payment_proof_expected_amount(documento),
+        "expected_currency": str(getattr(documento, "currency", None) or "MXN"),
+        "expected_beneficiary": _payment_proof_expected_beneficiary(documento),
+    }
+
+
 def _payment_proof_conflict_response(
     *,
-    documento: Documento,
+    snapshot: dict[str, Any],
     review: Any,
     effective_payment_date: date,
     reasons: tuple[str, ...],
     bulk: bool,
 ) -> HTMLResponse:
     """Return authorized review details without placing financial data in a URL."""
-    expected_amount = _payment_proof_expected_amount(documento)
-    expected_currency = str(getattr(documento, "currency", None) or "MXN")
-    expected_beneficiary = _payment_proof_expected_beneficiary(documento)
-    reference = str(getattr(documento, "numero_referencia", None) or documento.id)
+    expected_amount = snapshot["expected_amount"]
+    expected_currency = snapshot["expected_currency"]
+    expected_beneficiary = snapshot["expected_beneficiary"]
+    reference = snapshot["reference"]
     source = "texto local del PDF" if getattr(review, "template_id", None) else "revisión manual"
     detail_rows = (
         ("Beneficiario", getattr(review, "detected_beneficiary", None), expected_beneficiary),
@@ -9525,7 +9540,7 @@ def _payment_run_bulk_error_response(
 def _payment_run_bulk_conflict_response(
     request: Request,
     *,
-    documento: Documento,
+    snapshot: dict[str, Any],
     review: Any,
     effective_payment_date: date,
     reasons: tuple[str, ...],
@@ -9542,7 +9557,7 @@ def _payment_run_bulk_conflict_response(
             },
         )
     return _payment_proof_conflict_response(
-        documento=documento,
+        snapshot=snapshot,
         review=review,
         effective_payment_date=effective_payment_date,
         reasons=reasons,
@@ -10932,27 +10947,30 @@ async def admin_finance_payment_run_upload_payment_proof(
             else ""
         )
         if _payment_proof_review_blocks_confirmation(review):
+            snapshot = _payment_proof_conflict_snapshot(documento)
             await session.rollback()
             return _payment_proof_conflict_response(
-                documento=documento,
+                snapshot=snapshot,
                 review=review,
                 effective_payment_date=effective_payment_date,
                 reasons=review.reasons,
                 bulk=False,
             )
         if review.status == "conflict" and not resolution_reason:
+            snapshot = _payment_proof_conflict_snapshot(documento)
             await session.rollback()
             return _payment_proof_conflict_response(
-                documento=documento,
+                snapshot=snapshot,
                 review=review,
                 effective_payment_date=effective_payment_date,
                 reasons=review.reasons,
                 bulk=False,
             )
         if review.detected_date and review.detected_date != effective_payment_date:
+            snapshot = _payment_proof_conflict_snapshot(documento)
             await session.rollback()
             return _payment_proof_conflict_response(
-                documento=documento,
+                snapshot=snapshot,
                 review=review,
                 effective_payment_date=effective_payment_date,
                 reasons=(
@@ -11411,28 +11429,31 @@ async def admin_finance_payment_run_upload_payment_proofs_bulk(
                 str(raw_reason or "").strip() if review.status == "conflict" else ""
             )
             if _payment_proof_review_blocks_confirmation(review):
+                snapshot = _payment_proof_conflict_snapshot(documento)
                 await session.rollback()
                 return _payment_run_bulk_conflict_response(
                     request,
-                    documento=documento,
+                    snapshot=snapshot,
                     review=review,
                     effective_payment_date=effective_payment_date,
                     reasons=review.reasons,
                 )
             if review.status == "conflict" and not resolution_reason:
+                snapshot = _payment_proof_conflict_snapshot(documento)
                 await session.rollback()
                 return _payment_run_bulk_conflict_response(
                     request,
-                    documento=documento,
+                    snapshot=snapshot,
                     review=review,
                     effective_payment_date=effective_payment_date,
                     reasons=review.reasons,
                 )
             if review.detected_date and review.detected_date != effective_payment_date:
+                snapshot = _payment_proof_conflict_snapshot(documento)
                 await session.rollback()
                 return _payment_run_bulk_conflict_response(
                     request,
-                    documento=documento,
+                    snapshot=snapshot,
                     review=review,
                     effective_payment_date=effective_payment_date,
                     reasons=(

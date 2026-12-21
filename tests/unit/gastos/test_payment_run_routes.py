@@ -761,6 +761,136 @@ async def test_payment_run_bulk_proof_conflict_returns_json_for_panel(
     session.commit.assert_not_awaited()
 
 
+class _ExpiringPaymentProofDocument:
+    """Simulate ORM expiry on rollback.
+
+    In production, reading expired attributes after ``session.rollback()``
+    raises MissingGreenlet and hid the real payment-proof conflict behind a
+    generic upload error.
+    """
+
+    def __init__(self, document_id) -> None:
+        self._expired = False
+        self._values = {
+            "id": document_id,
+            "estado": "en_proceso_pago",
+            "numero_referencia": "S-260099",
+            "monto_solicitado": Decimal("100.00"),
+            "monto_total": Decimal("100.00"),
+            "currency": "MXN",
+            "beneficiario_empleado": None,
+            "proveedor_cliente": SimpleNamespace(nombre="Beneficiario Programado"),
+        }
+
+    def expire(self) -> None:
+        self._expired = True
+
+    def __getattr__(self, name):
+        if name.startswith("_"):
+            raise AttributeError(name)
+        if self._expired:
+            raise RuntimeError(f"expired attribute access after rollback: {name}")
+        return self._values[name]
+
+
+def _expiring_session(document):
+    session = AsyncMock()
+    session.get = AsyncMock(return_value=document)
+
+    async def rollback():
+        document.expire()
+
+    session.rollback = AsyncMock(side_effect=rollback)
+    return session
+
+
+@pytest.mark.asyncio
+async def test_payment_run_single_proof_date_conflict_survives_rollback_expiry(
+    monkeypatch,
+) -> None:
+    document_id = uuid4()
+    document = _ExpiringPaymentProofDocument(document_id)
+    session = _expiring_session(document)
+    monkeypatch.setattr(admin_routes, "require_payment_run_access", lambda _: None)
+    monkeypatch.setattr(
+        admin_routes, "require_payment_run_payment_confirmation", lambda _: None
+    )
+    monkeypatch.setattr(admin_routes, "validate_solicitud_terceros_attachment", lambda _: None)
+    monkeypatch.setattr(
+        "devnous.gastos.services.payment_proof_review_service.review_payment_proof",
+        lambda **_: PaymentProofReview(
+            "match",
+            date(2026, 9, 21),
+            Decimal("100.00"),
+            "MXN",
+            "Beneficiario Programado",
+            "REF-1",
+            (),
+        ),
+    )
+
+    response = await admin_routes.admin_finance_payment_run_upload_payment_proof(
+        documento_id=document_id,
+        request=SimpleNamespace(),
+        session=session,
+        current_empleado=SimpleNamespace(id=uuid4()),
+        comprobante_pago=_PaymentProofUpload("proof.pdf", b"%PDF-1.4"),
+        fecha_pago_efectiva="2026-09-22",
+        payment_proof_resolution_reason=None,
+    )
+
+    assert response.status_code == 422
+    assert "La fecha detectada en el comprobante no coincide" in response.body.decode()
+    assert b"S-260099" in response.body
+    assert b"Beneficiario Programado" in response.body
+    session.rollback.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_payment_run_bulk_proof_date_conflict_survives_rollback_expiry(
+    monkeypatch,
+) -> None:
+    document_id = uuid4()
+    document = _ExpiringPaymentProofDocument(document_id)
+    session = _expiring_session(document)
+    monkeypatch.setattr(admin_routes, "require_payment_run_access", lambda _: None)
+    monkeypatch.setattr(
+        admin_routes, "require_payment_run_payment_confirmation", lambda _: None
+    )
+    monkeypatch.setattr(admin_routes, "validate_solicitud_terceros_attachment", lambda _: None)
+    monkeypatch.setattr(
+        "devnous.gastos.services.payment_proof_review_service.review_payment_proof",
+        lambda **_: PaymentProofReview(
+            "match",
+            date(2026, 9, 21),
+            Decimal("100.00"),
+            "MXN",
+            "Beneficiario Programado",
+            "REF-1",
+            (),
+        ),
+    )
+
+    response = await admin_routes.admin_finance_payment_run_upload_payment_proofs_bulk(
+        request=SimpleNamespace(headers={}),
+        session=session,
+        current_empleado=SimpleNamespace(id=uuid4()),
+        selected_document_ids=[str(document_id)],
+        proof_document_ids=[str(document_id)],
+        comprobantes_pago=[_PaymentProofUpload("proof.pdf", b"%PDF-1.4")],
+        effective_payment_dates=["2026-09-22"],
+        payment_proof_resolution_reasons=None,
+        apply_one_to_all=False,
+    )
+
+    assert response.status_code == 422
+    assert "La fecha detectada en el comprobante no coincide" in response.body.decode()
+    assert b"S-260099" in response.body
+    assert b"Beneficiario Programado" in response.body
+    session.rollback.assert_awaited_once()
+    session.commit.assert_not_awaited()
+
+
 @pytest.mark.asyncio
 async def test_payment_run_single_proof_does_not_resolve_non_conflict_reason(
     monkeypatch,
