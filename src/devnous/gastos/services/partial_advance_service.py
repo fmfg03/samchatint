@@ -120,7 +120,7 @@ async def submit_partial_advance_lot(
         await session.execute(
             select(CuentaDeGastos)
             .where(CuentaDeGastos.id == cuenta_id)
-            .options(undefer(CuentaDeGastos.torneo_id))
+            .options(undefer(CuentaDeGastos.torneo_id), undefer(CuentaDeGastos.fase))
             .with_for_update()
         )
     ).scalar_one_or_none()
@@ -206,8 +206,10 @@ async def submit_partial_advance_lot(
         beneficiario_empleado_id=informe.beneficiario_empleado_id,
         beneficiario_proveedor_cliente_id=informe.beneficiario_proveedor_cliente_id,
         beneficiario_alterno_tipo=informe.beneficiario_alterno_tipo,
-        torneo_id=informe.torneo_id,
-        fase=informe.fase,
+        # Defense: a lot must never be born without torneo when the cuenta
+        # (what the user edited) already has one.
+        torneo_id=informe.torneo_id or cuenta.torneo_id,
+        fase=informe.fase or cuenta.fase,
         categorias=informe.categorias,
         edicion=informe.edicion,
         currency=informe.currency,
