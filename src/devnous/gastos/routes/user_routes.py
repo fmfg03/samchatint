@@ -41138,15 +41138,23 @@ def _can_edit_cuenta_before_budget_assignment(
     cuenta: CuentaDeGastos,
     informe_doc: Optional[Documento],
 ) -> bool:
-    """Allow edits after close only while linked INFORME waits for Control Presupuestal."""
-    if getattr(cuenta, "comprobacion_parcial", False):
-        return False
+    """Allow edits while open; after close only while INFORME waits for budget control.
+
+    Registering the first partial comprobación locks only the torneo (see
+    _torneo_locked_after_first_comprobacion); subproyecto/fase and the
+    user-registered nombre/concepto stay editable while the cuenta is open.
+    """
     if (getattr(cuenta, "estado", None) or "").strip().lower() == "abierta":
         return True
     if informe_doc is None:
         return False
     estado = (getattr(informe_doc, "estado", None) or "").strip().lower()
     return estado == "control_presupuestal" and not _budget_concept_assigned(informe_doc)
+
+
+def _torneo_locked_after_first_comprobacion(cuenta: CuentaDeGastos) -> bool:
+    """Torneo is editable until the first comprobación is registered."""
+    return bool(getattr(cuenta, "comprobacion_parcial", False))
 
 
 def _safe_internal_next(next_param: Optional[str], fallback: str) -> str:
@@ -45688,6 +45696,18 @@ async def editar_cuenta_de_gastos_form(
         <a href="/informes-de-gastos/{cuenta.id}" class="button secondary">Volver al detalle</a>
         <a href="/informes-de-gastos" class="button secondary">Volver a informes</a>
     """
+    torneo_locked = _torneo_locked_after_first_comprobacion(cuenta)
+    torneo_locked_attrs = " disabled" if torneo_locked else ""
+    torneo_locked_hidden = (
+        f'<input type="hidden" name="torneo_id" value="{escape(preserve_torneo_id, quote=True)}">'
+        if torneo_locked
+        else ""
+    )
+    torneo_locked_notice = (
+        '<p class="section-note">El torneo ya no se puede editar porque este informe ya registró su primera comprobación. Sí puedes editar el subproyecto/fase y el nombre/concepto.</p>'
+        if torneo_locked
+        else ""
+    )
     editar_cuenta_side_html = f"""
         <div class="eyebrow">Informe activo</div>
         <div class="meta-grid">
@@ -45747,7 +45767,9 @@ async def editar_cuenta_de_gastos_form(
                 </div>
                 <div id="proyecto-fields-editar" class="form-group">
                     <label for="torneo_id_editar">Torneo/Proyecto *</label>
-                    <select name="torneo_id" id="torneo_id_editar">{torneo_options}</select>
+                    {torneo_locked_notice}
+                    {torneo_locked_hidden}
+                    <select name="torneo_id" id="torneo_id_editar"{torneo_locked_attrs}>{torneo_options}</select>
                     <label for="fase_editar" style="margin-top: 12px; display: block;">Fase/Subproyecto (opcional)</label>
                     <select name="fase" id="fase_editar">
                         {fase_options_editar}
@@ -45818,6 +45840,18 @@ async def editar_cuenta_de_gastos_submit(
     tipo_cuenta_raw = form_data.get("tipo_cuenta") or "local"
     torneo_id_raw = form_data.get("torneo_id") or ""
     fase_raw = (form_data.get("fase") or "").strip()
+    torneo_locked = _torneo_locked_after_first_comprobacion(cuenta)
+    if torneo_locked:
+        current_torneo_id = str(getattr(cuenta, "torneo_id", "") or "")
+        if torneo_id_raw and str(torneo_id_raw).strip() != current_torneo_id:
+            return RedirectResponse(
+                url=_append_error_params(
+                    f"/informes-de-gastos/{cuenta_id}/editar",
+                    error_msg="El torneo ya no se puede editar porque este informe ya registró su primera comprobación. Sí puedes editar el subproyecto/fase y el nombre/concepto.",
+                ),
+                status_code=303,
+            )
+        torneo_id_raw = current_torneo_id
     err, tipo_ok, torneo_id_uuid, fase_final = await _validate_cuenta_informe_proyecto_fields(
         session,
         empleado=current_empleado,
@@ -45849,6 +45883,14 @@ async def editar_cuenta_de_gastos_submit(
         cuenta.tipo_cuenta = tipo_ok
         cuenta.torneo_id = torneo_id_uuid
         cuenta.fase = fase_final
+        if informe_doc is not None:
+            # Keep the INFORME documento in sync so the first comprobación
+            # lot is born with the torneo the user selected. After the first
+            # comprobación the torneo is locked (unchanged above) and only
+            # subproyecto/fase syncs.
+            if not torneo_locked:
+                informe_doc.torneo_id = torneo_id_uuid
+            informe_doc.fase = fase_final
         await session.commit()
         return RedirectResponse(
             url=_append_success_params(

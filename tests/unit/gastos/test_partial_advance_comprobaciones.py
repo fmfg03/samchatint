@@ -25,6 +25,7 @@ from devnous.gastos.models import (
     Documento,
     Empleado,
     ExpenseReport,
+    Tournament,
 )
 from devnous.gastos.routes import user_routes
 from devnous.gastos.services import documento_workflow_service as workflow
@@ -60,9 +61,12 @@ async def test_web_partial_form_shows_only_new_expenses_and_history(case):
     assert str(first.id) in actions
     assert "13912.50" in actions
     lot = await submit(case, [first])
-    assert not user_routes._can_edit_cuenta_before_budget_assignment(
+    # After the first comprobación the informe stays editable (subproyecto /
+    # nombre), but the torneo locks.
+    assert user_routes._can_edit_cuenta_before_budget_assignment(
         case.cuenta, case.original
     )
+    assert user_routes._torneo_locked_after_first_comprobacion(case.cuenta)
     assert (
         "Abierto · comprobación parcial"
         in user_routes._render_informe_operational_status_badge(
@@ -800,3 +804,83 @@ async def test_incomplete_accounting_does_not_create_an_approved_lot(case):
         .all()
     )
     assert not policies
+
+
+@pytest.mark.asyncio
+async def test_torneo_editable_until_first_comprobacion_then_locked(case):
+    """Ref 460 rule: torneo editable before first comprobación, locked after;
+    subproyecto/fase and nombre/concepto stay editable."""
+    copa = Tournament(
+        id=uuid4(), name="Copa Telmex", active=True, etapas=["Fase Nacional"]
+    )
+    homeless = Tournament(
+        id=uuid4(),
+        name="Homeless World Cup México",
+        active=True,
+        etapas=["Gastos Preoperativos", "Operación"],
+    )
+    case.session.add_all([copa, homeless])
+    case.cuenta.torneo_id = copa.id
+    case.cuenta.fase = "Fase Nacional"
+    case.original.torneo_id = None
+    case.original.fase = None
+    await case.session.commit()
+
+    async def edit(**fields):
+        request = SimpleNamespace(form=AsyncMock(return_value=fields))
+        return await user_routes.editar_cuenta_de_gastos_submit(
+            cuenta_id=case.cuenta.id,
+            request=request,
+            session=case.session,
+            current_empleado=case.requester,
+        )
+
+    # 1) Before the first comprobación: torneo change syncs cuenta + informe.
+    response = await edit(
+        nombre="POR COMPROBAR GASTOS VARIOS HWC",
+        tipo_cuenta="local",
+        torneo_id=str(homeless.id),
+        fase="Gastos Preoperativos",
+    )
+    assert "success=editada" in response.headers["location"]
+    await case.session.refresh(case.cuenta, ["torneo_id", "fase", "nombre"])
+    await case.session.refresh(case.original, ["torneo_id", "fase"])
+    assert case.cuenta.torneo_id == homeless.id
+    assert case.original.torneo_id == homeless.id
+    assert case.original.fase == "Gastos Preoperativos"
+
+    # Defense: even if a legacy informe lacks torneo, the lot inherits the
+    # cuenta torneo/fase instead of being born without torneo.
+    case.original.torneo_id = None
+    case.original.fase = None
+    await case.session.commit()
+    expense = await add_expense(case, "1501.60")
+    lot = await submit(case, [expense])
+    await case.session.refresh(lot, ["torneo_id", "fase"])
+    assert lot.torneo_id == homeless.id
+    assert lot.fase == "Gastos Preoperativos"
+
+    # 2) After the first comprobación: torneo change is rejected server-side.
+    response = await edit(
+        nombre="POR COMPROBAR GASTOS VARIOS HWC",
+        tipo_cuenta="local",
+        torneo_id=str(copa.id),
+        fase="Fase Nacional",
+    )
+    assert "error_msg" in response.headers["location"]
+    await case.session.refresh(case.cuenta, ["torneo_id", "fase", "nombre"])
+    assert case.cuenta.torneo_id == homeless.id
+
+    # 3) After the first comprobación: subproyecto/fase and nombre/concepto
+    # remain editable with the torneo unchanged.
+    response = await edit(
+        nombre="Concepto actualizado por el usuario",
+        tipo_cuenta="local",
+        torneo_id=str(homeless.id),
+        fase="Operación",
+    )
+    assert "success=editada" in response.headers["location"]
+    await case.session.refresh(case.cuenta, ["torneo_id", "fase", "nombre"])
+    assert case.cuenta.torneo_id == homeless.id
+    assert case.cuenta.fase == "Operación"
+    assert case.cuenta.nombre == "Concepto actualizado por el usuario"
