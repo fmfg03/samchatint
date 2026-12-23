@@ -12039,11 +12039,12 @@ def render_top_navigation(current_empleado: Empleado, active_area: Optional[str]
     rol = escape(rol_raw)
     role_norm = (rol_raw or "").strip().lower()
     is_superadmin = role_norm in {"superadmin", "super_admin"}
+    impersonator_id = getattr(current_empleado, "impersonator_empleado_id", None)
     impersonator_name = escape(
         str(getattr(current_empleado, "impersonator_nombre", "") or "")
     )
     impersonation_html = ""
-    if getattr(current_empleado, "impersonator_empleado_id", None):
+    if impersonator_id:
         impersonation_html = f"""
         <div
             style="
@@ -12248,8 +12249,8 @@ def render_top_navigation(current_empleado: Empleado, active_area: Optional[str]
                             font-size:13px;
                             font-weight:600;
                         "
-                    >Cambiar identidad</a>
-                    ''' if is_superadmin or getattr(current_empleado, "impersonator_empleado_id", None) else ''}
+                    >{'Cambiar identidad (facultad del superadmin)' if impersonator_id else 'Cambiar identidad'}</a>
+                    ''' if is_superadmin or impersonator_id else ''}
                 </div>
             </details>
             <a
@@ -21725,7 +21726,10 @@ async def contabilidad_cash_flow_view(
     bank_query = "" if selected_bank_account == "all" else f"&cuenta_bancaria={quote(selected_bank_account)}"
     project_query = "" if selected_project_scope == "all" else f"&proyecto_scope={quote(selected_project_scope)}"
     start_dt, end_dt = _accounting_month_bounds(selected_year, selected_month)
-    horizon_end = datetime.combine(today + timedelta(days=horizon_days), datetime.min.time())
+    cashflow_window_start = start_dt.date()
+    cashflow_window_end = min(
+        end_dt.date(), cashflow_window_start + timedelta(days=horizon_days + 1)
+    )
 
     rfc_rows = await session.execute(select(RFCConfig.tax_id).where(RFCConfig.active.is_(True)))
     platform_rfcs = [
@@ -21830,7 +21834,8 @@ async def contabilidad_cash_flow_view(
     committed_conditions = [
         Documento.tipo == "SOLICITUD",
         Documento.estado.in_(["aprobado", "enviado"]),
-        or_(Documento.fecha_pago.is_(None), Documento.fecha_pago <= horizon_end.date()),
+        Documento.fecha_pago >= cashflow_window_start,
+        Documento.fecha_pago < cashflow_window_end,
     ]
     if selected_tournament_id is not None:
         committed_conditions.append(Documento.torneo_id == selected_tournament_id)
@@ -21882,15 +21887,14 @@ async def contabilidad_cash_flow_view(
     emitted_total = sum(float(c.total or 0) for c in emitted_cfdis)
     received_total = sum(float(c.total or 0) for c in received_cfdis)
 
-    receivable_horizon_end = today + timedelta(days=horizon_days)
     receivable_cfdis: List[CFDIReport] = []
     if platform_rfcs:
         receivable_result = await session.execute(
             select(CFDIReport)
             .where(
                 and_(*_append_manual_project_cfdi_filter([
-                    CFDIReport.fecha >= datetime(today.year, 1, 1),
-                    CFDIReport.fecha < datetime.combine(receivable_horizon_end + timedelta(days=1), datetime.min.time()),
+                    CFDIReport.fecha >= start_dt,
+                    CFDIReport.fecha < datetime.combine(cashflow_window_end, datetime.min.time()),
                     CFDIReport.tipo_de_comprobante == "I",
                     func.upper(CFDIReport.emisor_rfc).in_(platform_rfcs),
                 ]))
@@ -21950,11 +21954,11 @@ async def contabilidad_cash_flow_view(
         saldo = max(total - collected, 0.0)
         if saldo <= 0.01:
             continue
-        issue_date = cfdi.fecha.date() if cfdi.fecha else today
+        issue_date = cfdi.fecha.date() if cfdi.fecha else cashflow_window_start
         due_date = issue_date + timedelta(days=dias_credito)
-        if due_date <= receivable_horizon_end:
+        if cashflow_window_start <= due_date < cashflow_window_end:
             receivable_due_30_total += saldo
-        if due_date < today:
+        if due_date < cashflow_window_start:
             receivable_overdue_total += saldo
         receivable_rows.append({"cfdi": cfdi, "saldo": saldo, "due_date": due_date})
 
@@ -21964,8 +21968,8 @@ async def contabilidad_cash_flow_view(
             select(CFDIReport)
             .where(
                 and_(*_append_manual_project_cfdi_filter([
-                    CFDIReport.fecha >= datetime(today.year, 1, 1),
-                    CFDIReport.fecha < datetime.combine(today + timedelta(days=horizon_days + 1), datetime.min.time()),
+                    CFDIReport.fecha >= start_dt,
+                    CFDIReport.fecha < datetime.combine(cashflow_window_end, datetime.min.time()),
                     CFDIReport.tipo_de_comprobante == "I",
                     func.upper(CFDIReport.receptor_rfc).in_(platform_rfcs),
                 ]))
@@ -22081,7 +22085,7 @@ async def contabilidad_cash_flow_view(
         if isinstance(target_date, datetime):
             clean_date = target_date.date()
         else:
-            clean_date = target_date or today
+            clean_date = target_date or cashflow_window_start
         if periodo == "semanal":
             start = clean_date - timedelta(days=clean_date.weekday())
             end = start + timedelta(days=6)
@@ -22192,7 +22196,7 @@ async def contabilidad_cash_flow_view(
     def _cash_bucket_for(target_date: Optional[date]) -> str:
         if target_date is None:
             return "sin_fecha"
-        delta = (target_date - today).days
+        delta = (target_date - cashflow_window_start).days
         if delta < 0:
             return "vencido"
         if delta <= 7:
@@ -22218,7 +22222,7 @@ async def contabilidad_cash_flow_view(
     def _daily_bucket(target_date: Optional[date]) -> Optional[Dict[str, Any]]:
         if target_date is None:
             return None
-        delta = (target_date - today).days
+        delta = (target_date - cashflow_window_start).days
         if delta < 0 or delta > horizon_days:
             return None
         return daily_cash_rows.setdefault(
@@ -22511,7 +22515,7 @@ async def contabilidad_cash_flow_view(
         {render_top_navigation(current_empleado, "contabilidad")}{_contabilidad_subnav("cash_flow")}
         <div class="card">
             <h1 style="margin:0 0 8px 0;">Cash Flow Operativo</h1>
-            <p class="muted" style="margin:0 0 16px 0;">Snapshot read-only: banco real del período, compromisos próximos, cartera CFDI y contexto fiscal SAT. No sustituye el cierre contable; lo prepara. Cuenta bancaria: <strong>{escape(selected_bank_account if selected_bank_account != 'all' else 'Todas')}</strong>. Proyecto operativo: <strong>{escape(selected_project_label)}</strong>. SAT/CxC/CxP CFDI se filtra por asignación manual a proyecto cuando existe; CFDI sin amarre quedan sólo en Todos.</p>
+            <p class="muted" style="margin:0 0 16px 0;">Snapshot read-only del período seleccionado: banco real, compromisos, cartera CFDI y contexto fiscal SAT. No sustituye el cierre contable; lo prepara. Cuenta bancaria: <strong>{escape(selected_bank_account if selected_bank_account != 'all' else 'Todas')}</strong>. Proyecto operativo: <strong>{escape(selected_project_label)}</strong>. SAT/CxC/CxP CFDI se filtra por asignación manual a proyecto cuando existe; CFDI sin amarre quedan sólo en Todos. El banco se filtra por cuenta y período, no por proyecto, porque sus movimientos no tienen atribución de proyecto.</p>
             <form method="GET" action="/admin/contabilidad/cash-flow" class="toolbar">
                 <div><label>Año</label><br><select name="year">{year_options}</select></div>
                 <div><label>Mes</label><br><select name="month">{month_options}</select></div>
