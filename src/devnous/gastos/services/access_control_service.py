@@ -37,6 +37,7 @@ SUPPLIER_CATALOG_READER_IDS = frozenset(
     {
         "6380f16d-2b89-491c-8457-c5b80c319a0f",  # Benjamín
         "723ae3e1-4329-4e48-8662-f9d9d0753cca",  # Luis Ángel
+        "d87a03c1-7023-4b25-9867-2e2e8301e2aa",  # Daniel Dominguez Sanchez
     }
 )
 
