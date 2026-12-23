@@ -380,12 +380,13 @@ async def test_budget_assignment_closes_only_covered_invoices(
         assert len(assignments) == 1
         assert assignments[0].aprobador_id == pg.assignee_id
         assert not any(a.accion == "aprobar" for a in audits)
-        pay_run = await list_payment_run_items(
-            session,
-            status_filter="todas",
-            document_ids=[str(child_id)],
-            ensure_schema=False,
-        )
+        # Production line list_payment_run_items has no document_ids scope;
+        # filter the returned rows to this child instead.
+        pay_run = [
+            row
+            for row in await list_payment_run_items(session, status_filter="todas")
+            if str(row["id"]) == str(child_id)
+        ]
         assert pay_run == []
         if payable:
             assert child.estado == "enviado"
@@ -411,9 +412,11 @@ async def test_budget_assignment_closes_only_covered_invoices(
                 session, documento_id=child_id, actor_id=pg.odilon_id, action="approve"
             )
             assert approved.aprobacion.aprobador_id == pg.odilon_id
-            queued = await list_payment_run_items(
-                session, document_ids=[str(child_id)], ensure_schema=False
-            )
+            queued = [
+                row
+                for row in await list_payment_run_items(session)
+                if str(row["id"]) == str(child_id)
+            ]
             assert [row["monto"] for row in queued] == [payable]
         else:
             assert child.estado == "cerrado"
