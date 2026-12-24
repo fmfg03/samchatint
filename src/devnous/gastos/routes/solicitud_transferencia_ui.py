@@ -685,8 +685,13 @@ def render_solicitud_transferencia_detail_view(
     fecha_fin_display: str = "",
     notas: str = "",
     date_display: Optional[str] = None,
+    export_href: str = "",
 ) -> str:
-    """Read-only document layout for SOLICITUD detail pages."""
+    """Read-only document layout for SOLICITUD detail pages.
+
+    When ``export_href`` is given, the Excel download button sits in the
+    section head, next to the "Solicitud de transferencia" title.
+    """
     supplement_rows = []
     if referencia_pago:
         supplement_rows.append(
@@ -735,6 +740,13 @@ def render_solicitud_transferencia_detail_view(
             </div>
         """
 
+    export_button_html = ""
+    if export_href:
+        export_button_html = (
+            f'<a href="{escape(export_href, quote=True)}" class="button primary">'
+            "📄 Descargar solicitud de transferencia (Excel)</a>"
+        )
+
     return f"""
         <section class="surface">
             <div class="section-head">
@@ -742,6 +754,7 @@ def render_solicitud_transferencia_detail_view(
                     <h2>Solicitud de transferencia</h2>
                     <div class="section-note">Vista alineada al formato oficial de solicitud de transferencia.</div>
                 </div>
+                {export_button_html}
             </div>
             <div class="st-page-wrap">
                 <div class="st-doc">
