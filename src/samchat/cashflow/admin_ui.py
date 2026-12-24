@@ -242,6 +242,37 @@ def _movement_table(rows: list[dict[str, Any]]) -> str:
     )
 
 
+OUTSIDE = {
+    "before": "Proyección anterior",
+    "after": "Proyección posterior",
+    "exceptions": "Vencidos y sin fecha",
+}
+
+
+def _pending(payload, lane, area="period"):
+    return [r for r in payload.get(lane) or [] if r.get("section", "period") == area]
+
+
+def _outside_html(payload):
+    blocks = []
+    for area, label in OUTSIDE.items():
+        rows = _pending(payload, "outside_buckets", area)
+        payments = _pending(payload, "obligations", area)
+        collections = _pending(payload, "receivables", area)
+        if not (rows or payments or collections):
+            continue
+        blocks.append(f"<section><h3>{label} · fuera de totales del período</h3>")
+        for row in rows:
+            blocks.append(f'<h4>{_text(row["currency"])} · {_text(row["key"])}</h4>')
+            blocks.append(_future_table(row))
+        if payments:
+            blocks.append(_pending_table(payments))
+        if collections:
+            blocks.append(_pending_table(collections, receivables=True))
+        blocks.append("</section>")
+    return "".join(blocks)
+
+
 def _pending_table(rows: list[dict[str, Any]], *, receivables: bool = False) -> str:
     headers = (
         "Referencia",
@@ -392,9 +423,9 @@ def render_cashflow_planning_html(payload: dict[str, Any]) -> str:
         "Ámbito legado · empresa no acreditada",
     )
     selection = _text(payload.get("detail_selection"), "selección actual")
-    obligations = _pending_table(list(payload.get("obligations") or []))
+    obligations = _pending_table(_pending(payload, "obligations"))
     receivables = _pending_table(
-        list(payload.get("receivables") or []),
+        _pending(payload, "receivables"),
         receivables=True,
     )
     payable_status = (payload.get("source_status") or {}).get("payable_risk") or {}
@@ -443,11 +474,13 @@ def render_cashflow_planning_html(payload: dict[str, Any]) -> str:
       al {_text(period.get("forecast_end"))} (fin exclusivo).
       Cobros y obligaciones se muestran separados del efectivo real.
       Las solicitudes enviadas aún no son pagos autorizados.</p>
+      <h3>Totales del período seleccionado</h3>
       {''.join(future)}
-      <details><summary>Obligaciones, vencidos y solicitudes sin fecha</summary>
+      <details><summary>Obligaciones y solicitudes del período</summary>
         {obligations}</details>
       <details><summary>Detalle de cobros pendientes</summary>
         {receivables}</details>
+      {_outside_html(payload)}
       <h3>Pasivo detectado / CxP sin captura: N/D</h3>
       <p>{payable_reason} {payable_link}</p>
       <p>Los riesgos sin clasificación confirmada
@@ -562,7 +595,29 @@ def export_cashflow_xlsx(payload: dict[str, Any]) -> bytes:
             ),
         ),
     )
+    for area, label in OUTSIDE.items():
+        buckets = _pending(payload, "outside_buckets", area)
+        groups = [
+            (name, [r for r in rows if r.get("section") == area], columns)
+            for name, rows, columns in sheets[1:]
+        ]
+        if not buckets and not any(rows for _, rows, _ in groups):
+            continue
+        extra = workbook.create_sheet(label)
+        append(extra, ["Fuera de totales del período", "Moneda", "Período", "Importe"])
+        for row in buckets:
+            for field, title in FUTURE_FIELDS:
+                append(
+                    extra, [title, row["currency"], _period_label(row), row.get(field)]
+                )
+        for name, rows, extra_columns in groups:
+            if rows:
+                append(extra, [name])
+                append(extra, [title for _, title in extra_columns])
+                for row in rows:
+                    append(extra, [row.get(key) for key, _ in extra_columns])
     for name, rows, columns in sheets:
+        rows = [r for r in rows if r.get("section", "period") == "period"]
         sheet = workbook.create_sheet(name)
         append(sheet, [label for _, label in columns])
         for row in rows:

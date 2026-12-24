@@ -195,7 +195,7 @@ def test_ac06_payment_transition_does_not_duplicate_obligations(state, amount):
                     estado=state,
                     currency="MXN",
                     payable_amount="100",
-                    fecha_pago="2026-01-20",
+                    fecha_pago="2026-01-31",
                 )
             ],
         )
@@ -213,7 +213,7 @@ def test_submitted_requests_are_separate_from_authorized_obligations():
                     estado="enviado",
                     currency="MXN",
                     payable_amount="100",
-                    fecha_pago="2026-01-20",
+                    fecha_pago="2026-01-31",
                 )
             ],
         )
@@ -240,7 +240,11 @@ def test_undated_and_overdue_obligations_remain_visible_without_invented_date():
         )
     )
     assert {r["window"] for r in result["obligations"]} == {"undated", "overdue"}
-    assert result["summary"]["approved_obligations"] == 30
+    assert result["summary"]["approved_obligations"] == 0
+    assert (
+        sum(r["amount"] for r in result["obligations"] if r["section"] == "exceptions")
+        == 30
+    )
     assert result["summary"]["forecast_net"] is None
 
 
@@ -294,7 +298,7 @@ def test_bank_query_failure_keeps_total_unavailable():
 
 def test_future_period_is_not_a_verified_zero_bank_period():
     result = report(sources(bank_rows=[bank()]), forecast_end=date(2026, 3, 1))
-    assert result["monthly_buckets"][1]["actual_cash_in"] is None
+    assert result["outside_buckets"][0]["actual_cash_in"] is None
     assert result["summary"]["actual_cash_in"] == 100
 
 
@@ -445,7 +449,8 @@ def test_overdue_authorized_payment_has_no_invented_future_execution_date():
         )
     )
     assert result["obligations"][0]["window"] == "overdue"
-    assert result["summary"]["approved_obligations"] == 50
+    assert result["summary"]["approved_obligations"] == 0
+    assert result["obligations"][0]["amount"] == 50
     assert result["summary"]["forecast_net"] is None
 
 
@@ -600,9 +605,9 @@ def test_future_real_window_does_not_drop_current_forecast_obligations():
         forecast_end=date(2027, 2, 1),
     )
     assert result["summary"]["actual_cash_in"] is None
-    assert result["summary"]["approved_obligations"] == 100
-    assert result["summary"]["forecast_net"] == -100
-    november = next(r for r in result["monthly_buckets"] if r["key"] == "2026-11")
+    assert result["summary"]["approved_obligations"] == 0
+    assert result["summary"]["forecast_net"] == 0
+    november = next(r for r in result["outside_buckets"] if r["key"] == "2026-11")
     assert november["actual_cash_in"] is None
     assert november["forecast_net"] == -100
 
@@ -613,9 +618,10 @@ def test_noncontiguous_real_and_forecast_intervals_do_not_invent_gap_periods():
         cutoff=date(2026, 10, 28),
         forecast_end=date(2026, 11, 1),
     )
-    assert [r["key"] for r in result["monthly_buckets"]] == ["2026-01", "2026-10"]
+    assert [r["key"] for r in result["monthly_buckets"]] == ["2026-01"]
+    assert [r["key"] for r in result["outside_buckets"]] == ["2026-10"]
     assert result["summary"]["actual_cash_in"] == 100
-    assert result["monthly_buckets"][1]["actual_cash_in"] is None
+    assert result["outside_buckets"][0]["actual_cash_in"] is None
 
 
 @pytest.mark.parametrize(
@@ -648,7 +654,8 @@ def test_grouping_preserves_real_baseline_and_future_obligation_once(grouping):
         forecast_end=date(2026, 3, 1),
     )
     assert result["summary"]["actual_cash_net"] == 100
-    assert result["summary"]["forecast_net"] == 60
+    assert result["summary"]["forecast_net"] == 100
+    assert sum(r["forecast_net"] for r in result["outside_buckets"]) == -40
 
 
 @pytest.mark.parametrize(
@@ -799,3 +806,74 @@ def test_direction_coverage_never_overrides_missing_budget_currency():
     result = report(data, currency="MXN")
     assert result["summary"]["planned_budget_income"] is None
     assert result["summary"]["planned_budget_expense"] is None
+
+
+@pytest.mark.parametrize(
+    "grouping", ["semanal", "mensual", "trimestral", "semestral", "anual"]
+)
+def test_period_sections_match_workbook_and_screen(grouping):
+    from io import BytesIO
+
+    from openpyxl import load_workbook
+
+    from samchat.cashflow.admin_ui import (
+        export_cashflow_xlsx,
+        render_cashflow_planning_html,
+    )
+
+    dates = {
+        "prev-ap": "2025-12-31",
+        "jan-ap": "2026-01-01",
+        "later-ap": "2026-02-01",
+        "late-ap": "2025-12-01",
+        "unknown-ap": None,
+    }
+    data = sources(
+        documents=[
+            dict(
+                id=k,
+                estado="aprobado",
+                currency="MXN",
+                payable_amount="25",
+                fecha_pago=v,
+            )
+            for k, v in dates.items()
+        ],
+        ar_payload={
+            "issued_linked": [
+                ar(
+                    ar_item_id=k.replace("-ap", "-ar"),
+                    due_date=v,
+                    outstanding_amount="12",
+                )
+                for k, v in dates.items()
+                if v
+            ]
+        },
+    )
+    result = report(
+        data,
+        cutoff=date(2025, 12, 30),
+        forecast_end=date(2026, 2, 2),
+        grouping=grouping,
+    )
+    assert result["summary"]["approved_obligations"] == 25
+    assert result["summary"]["expected_uncollected_income"] == 12
+    assert result["summary"]["forecast_net"] is None
+    html = render_cashflow_planning_html(result)
+    book = load_workbook(BytesIO(export_cashflow_xlsx(result)))
+    for title, refs in {
+        "Proyección anterior": ["prev-ap", "prev-ar"],
+        "Proyección posterior": ["later-ap", "later-ar"],
+        "Vencidos y sin fecha": ["late-ap", "late-ar", "unknown-ap"],
+    }.items():
+        block = html.split(title, 1)[1].split("</section>", 1)[0]
+        cells = {c.value for row in book[title] for c in row}
+        for ref in refs:
+            assert ref in block and html.count(ref) == 1
+            assert ref in cells
+    assert [r[0] for r in list(book["Obligaciones"].values)[1:]] == ["jan-ap"]
+    assert [r[0] for r in list(book["Cobros pendientes"].values)[1:]] == ["jan-ar"]
+    assert ("Pagos aprobados / en proceso", "MXN", "Acumulado", 25) in book[
+        "Reporte"
+    ].values

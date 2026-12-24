@@ -454,28 +454,41 @@ def build_cashflow_report(
         currencies = [currency]
     if not currencies:
         currencies = ["SIN_MONEDA"]
-    days: dict[str, date] = {}
-    historical_keys: set[str] = set()
-    forecast_keys: set[str] = set()
+
+    def section(day: date) -> str:
+        return "before" if day < start else "after" if day >= end else "period"
+
+    for pending in (obligations, receivables):
+        for item in pending:
+            due = _day(item["date"])
+            item["section"] = (
+                "exceptions" if due is None or due < cutoff else section(due)
+            )
+
+    days: dict[tuple[str, str], date] = {}
+    historical_keys: set[tuple[str, str]] = set()
+    forecast_keys: set[tuple[str, str]] = set()
     for interval_start, interval_end, target in (
         (start, end, historical_keys),
         (cutoff, forecast_end, forecast_keys),
     ):
         cursor = interval_start
         while cursor < interval_end:
-            key = _period_key(cursor, grouping)
-            days[key] = min(days.get(key, cursor), cursor)
+            slot = (section(cursor), _period_key(cursor, grouping))
+            days[slot] = min(days.get(slot, cursor), cursor)
             if target is forecast_keys or cursor <= cutoff:
-                target.add(key)
+                target.add(slot)
             cursor += timedelta(days=1)
     buckets: list[dict[str, Any]] = []
     for curr in currencies:
-        for key, instant in sorted(days.items(), key=lambda item: item[1]):
-            historical = key in historical_keys
+        for slot, instant in sorted(days.items(), key=lambda item: item[1]):
+            area, key = slot
+            historical = slot in historical_keys
             bucket: dict[str, Any] = dict(
                 year=instant.year,
                 month=instant.month,
                 key=key,
+                section=area,
                 currency=curr,
                 opening_balance=None,
                 closing_balance=None,
@@ -502,7 +515,7 @@ def build_cashflow_report(
                 for r in obligations
                 if r["currency"] == curr
                 and (target_day := _day(r["date"])) is not None
-                and target_day >= cutoff
+                and r["section"] == area
                 and _period_key(target_day, grouping) == key
             ]
             for states, field in (
@@ -519,7 +532,7 @@ def build_cashflow_report(
                 for r in receivables
                 if r["currency"] == curr
                 and (target_day := _day(r["date"])) is not None
-                and target_day >= cutoff
+                and r["section"] == area
                 and _period_key(target_day, grouping) == key
             ]
             bucket["expected_uncollected_income"] = (
@@ -611,6 +624,7 @@ def build_cashflow_report(
                     and r.get("direction") == direction
                     and r.get("year")
                     and r.get("month")
+                    and section(date(int(r["year"]), int(r["month"]), 1)) == area
                     and _period_key(date(int(r["year"]), int(r["month"]), 1), grouping)
                     == key
                 ]
@@ -655,7 +669,7 @@ def build_cashflow_report(
                 and all(x is not None for x in (actual, expected, approved))
                 else None
             )
-            if key not in forecast_keys:
+            if slot not in forecast_keys:
                 for field in (
                     "approved_obligations",
                     "submitted_obligations",
@@ -663,6 +677,8 @@ def build_cashflow_report(
                 ):
                     bucket[field] = None
             buckets.append(bucket)
+    outside_buckets = [row for row in buckets if row["section"] != "period"]
+    buckets = [row for row in buckets if row["section"] == "period"]
     summary_by_currency: dict[str, dict[str, Any]] = {}
     for curr in currencies:
         rows = [r for r in buckets if r["currency"] == curr]
@@ -674,7 +690,9 @@ def build_cashflow_report(
             "recognized_income",
             "collected_income",
         ):
-            historical_rows = [r for r in rows if r["key"] in historical_keys]
+            historical_rows = [
+                r for r in rows if ("period", r["key"]) in historical_keys
+            ]
             summary[field] = (
                 _total(r[field] for r in historical_rows) if historical_rows else None
             )
@@ -686,7 +704,9 @@ def build_cashflow_report(
                 _total(
                     r["amount"]
                     for r in obligations
-                    if r["currency"] == curr and r["state"] in states
+                    if r["currency"] == curr
+                    and r["state"] in states
+                    and r["section"] == "period"
                 )
                 if available["obligations"] and curr != "SIN_MONEDA"
                 else None
@@ -694,12 +714,12 @@ def build_cashflow_report(
         summary["expected_uncollected_income"] = _total(
             row["expected_uncollected_income"]
             for row in rows
-            if row["key"] in forecast_keys
+            if ("period", row["key"]) in forecast_keys
         )
         summary["forecast_net"] = _total(
             row["forecast_net"]
             for row in rows
-            if row["key"] in historical_keys | forecast_keys
+            if ("period", row["key"]) in historical_keys | forecast_keys
         )
         summary.update(opening_balance=None, closing_balance=None)
         summary_by_currency[curr] = summary
@@ -754,7 +774,7 @@ def build_cashflow_report(
             "submitted_obligations",
             "forecast_net",
         )
-        for row in buckets:
+        for row in buckets + outside_buckets:
             for field in future_fields:
                 row[field] = None
         for row in summary_by_currency.values():
@@ -796,6 +816,7 @@ def build_cashflow_report(
         summary=summary,
         summary_by_currency=summary_by_currency,
         monthly_buckets=buckets,
+        outside_buckets=outside_buckets,
         source_notes=list(dict.fromkeys(notes)),
         source_status=status,
         movements=movements,
