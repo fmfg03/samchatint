@@ -40109,6 +40109,7 @@ async def ver_documento(
             fecha_fin_display=format_value(documento.fecha_fin),
             notas=documento.notas or "",
             date_display=st_date_display,
+            export_href=f"/documentos/{documento_id}/exportar-informe",
         )
         if documento.gasto_generado_id:
             solicitud_transferencia_html += f'''
@@ -40541,17 +40542,17 @@ async def ver_documento(
                 {f'<div><a href="/documentos/{documento_id}/exportar-diot.txt" class="button primary">Descargar DIOT SAT (.txt)</a><div class="section-note" style="margin-top:8px;">Archivo TXT separado por pipes para carga masiva DIOT.</div></div>' if expenses and (documento.tipo != 'INFORME' or documento.estado == 'aprobado') else ''}
                 {f'<div class="notice info">La póliza COI se habilita cuando el INFORME esté aprobado.</div>' if expenses and documento.tipo == 'INFORME' and documento.estado != 'aprobado' else ''}
 
-                <!-- Descargar informe/solicitud (Excel) - visible if INFORME has gastos OR if SOLICITUD (even with 0 gastos) -->
+                <!-- Descargar informe (Excel) - solo INFORME con gastos; la SOLICITUD lo lleva junto a su título -->
                 {f'''
                 <div>
                 <a href="/documentos/{documento_id}/exportar-informe" class="button primary">
-                    {'📄 Descargar informe de gastos (Excel)' if documento.tipo == 'INFORME' else '📄 Descargar solicitud de transferencia (Excel)'}
+                    📄 Descargar informe de gastos (Excel)
                 </a>
                 <div class="section-note" style="margin-top:8px;">
-                    {'Exporta el detalle de gastos de este documento en formato Excel.' if documento.tipo == 'INFORME' else 'Exporta la información de la solicitud de transferencia en formato Excel.'}
+                    Exporta el detalle de gastos de este documento en formato Excel.
                 </div>
                 </div>
-                ''' if (expenses or documento.tipo == 'SOLICITUD') else ''}
+                ''' if (expenses and documento.tipo == 'INFORME') else ''}
 
                 <!-- Cerrar informe / Enviar para aprobación -->
                 {close_linked_informe_html}
