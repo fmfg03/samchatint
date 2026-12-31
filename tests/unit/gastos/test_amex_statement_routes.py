@@ -702,7 +702,8 @@ async def test_embedded_report_uses_one_shared_frame_and_preserves_form(workspac
     assert len(tree.xpath("//h1")) == 1
     assert tree.xpath("//h1")[0].text_content() == "Generar pólizas AMEX"
     scripts = [node.text_content() for node in tree.xpath("//script")]
-    assert len(scripts) == 2
+    assert len(scripts) == 3
+    assert len(tree.xpath("//script[@data-module-navigation]")) == 1
     assert sum("__samchatCustomerSuccessTracker" in code for code in scripts) == 1
     assert sum("amex-apply-batch" in code for code in scripts) == 1
     assert len(tree.xpath('//form[@id="amex-cut-confirmation"]')) == 1

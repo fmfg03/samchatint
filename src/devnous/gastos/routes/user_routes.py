@@ -1673,16 +1673,10 @@ def _render_domain_subnav(
                 <div style="margin-top:4px;color:#475569;font-size:13px;line-height:1.5;">{escape(description)}</div>
             </div>
         </div>
-        <nav aria-label="{escape(title)}">
+        <nav data-domain-menu aria-label="{escape(title)}">
             {module_menu(f"Opciones de {title}", f'<div style="display:flex;gap:8px;flex-wrap:wrap;">{links}</div>')}
         </nav>
     </section>
-    <script>
-        (() => {{
-            const target = document.getElementById('contenido-principal');
-            if (target) document.currentScript.before(target);
-        }})();
-    </script>
     """
 
 

@@ -14,6 +14,23 @@ SKIP_LINK = """
     }
 </style>
 <a class="skip-content" href="#contenido-principal">Saltar al contenido</a>
+<script data-module-navigation>
+    document.addEventListener('DOMContentLoaded', () => {
+        const mobile = window.matchMedia('(max-width: 760px)');
+        const menus = document.querySelectorAll('details.module-menu');
+        function updateMenus() {
+            menus.forEach(menu => {
+                menu.open = !mobile.matches;
+                menu.querySelector('summary').hidden = !mobile.matches;
+            });
+        }
+        updateMenus();
+        mobile.addEventListener('change', updateMenus);
+        const target = document.getElementById('contenido-principal');
+        const subnav = document.querySelector('nav[data-domain-menu]');
+        if (target && subnav) subnav.closest('section').after(target);
+    }, {once: true});
+</script>
 """
 
 CONTENT_TARGET = '<div id="contenido-principal" tabindex="-1"></div>'
@@ -29,16 +46,4 @@ def module_menu(label: str, links_html: str) -> str:
         </summary>
         {links_html}
     </details>
-    <script>
-        (() => {{
-            const menu = document.currentScript.previousElementSibling;
-            const mobile = window.matchMedia('(max-width: 760px)');
-            function updateMenu() {{
-                menu.open = !mobile.matches;
-                menu.querySelector('summary').hidden = !mobile.matches;
-            }}
-            updateMenu();
-            mobile.addEventListener('change', updateMenu);
-        }})();
-    </script>
     """

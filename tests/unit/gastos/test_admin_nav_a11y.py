@@ -22,7 +22,7 @@ def test_module_navigation(render, active, path):
     root = html.fragment_fromstring(render(_employee(), active), create_parent=True)
     assert root.xpath('.//a[@aria-current="page"]/@href') == [path]
     assert root.xpath('.//a[@href="#contenido-principal"]/following::nav')
-    assert root.xpath('.//nav/following::div[@id="contenido-principal"][@tabindex="-1"]')
+    assert root.xpath('//nav/following::div[@id="contenido-principal"][@tabindex="-1"]')
     assert root.xpath('.//details[@class="module-menu"][@open]/summary')
     assert "#334155" in root.xpath('.//a[@href="/logout"]/@style')[0]
 
