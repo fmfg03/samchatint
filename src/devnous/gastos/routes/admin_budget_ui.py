@@ -1512,7 +1512,6 @@ def render_budget_partida_matrix(
             actuals = _actuals_for_budget_line(
                 actuals_map, line_id if clean_mode != "income" else concept_id
             )
-            disabled = "" if can_edit else " disabled"
             cuenta_field_html = _render_matrix_cuenta_field(
                 line_id,
                 line,
@@ -1525,6 +1524,22 @@ def render_budget_partida_matrix(
                 'color:#475569;margin-bottom:4px;letter-spacing:.04em;'
                 'text-transform:uppercase;">Monto autorizado</label>'
             )
+            if can_edit:
+                amount_html = f'''<input id="budget-amount-{escape(line_id)}" class="budget-line-total" type="number" step="0.01" min="0" name="budget_amount" value="{budget_amount_value:.2f}" data-line-id="{escape(line_id)}" style="width:100%;padding:9px 10px;border:1px solid #cbd5e1;border-radius:8px;font-weight:800;box-sizing:border-box;"{' readonly' if distribution_only else ''}>'''
+                form_start = f'''<form method="POST" action="/admin/presupuestos/lineas/{escape(line_id)}/update" style="margin-top:0;">
+                        <input type="hidden" name="version_id" value="{escape(version_id)}">
+                        <input type="hidden" name="tournament_key" value="{escape(tournament_key)}">
+                        {f'<input type="hidden" name="edition_year" value="{int(edition_year)}">' if edition_year is not None else ""}
+                        {f'<input type="hidden" name="phase_filter" value="{escape(str(phase_filter))}">' if phase_filter else ""}
+                        <input type="hidden" name="budget_view" value="{escape(budget_view)}">
+                        <input type="hidden" name="budget_period" value="{escape(budget_period)}">
+                '''
+            else:
+                amount_html = (
+                    f'<output id="budget-amount-{escape(line_id)}">'
+                    f'${budget_amount_value:,.2f}</output>'
+                )
+                form_start = ""
             budget_amount_header_html = (
                 '<th style="padding:6px 10px;border-bottom:1px solid #e2e8f0;'
                 'position:sticky;left:150px;background:#f8fafc;z-index:2;'
@@ -1533,7 +1548,7 @@ def render_budget_partida_matrix(
             html_parts.append(f"""
                 <div class="budget-excel-line-card" style="border:1px solid #dbe2ea;border-radius:14px;background:#fff;padding:12px;margin-bottom:12px;">
                     <p role="status">{escape(distribution_notice)}</p>
-                    <form method="POST" action="/admin/presupuestos/lineas/{escape(line_id)}/update" style="margin-top:0;">
+                    {form_start}
                         <div style="display:grid;grid-template-columns:minmax(240px,1.2fr) minmax(180px,.6fr) minmax(280px,1fr) auto;gap:10px;align-items:end;margin-bottom:10px;">
                             <div>
                                 <label style="display:block;font-size:11px;font-weight:800;color:#475569;margin-bottom:4px;letter-spacing:.04em;text-transform:uppercase;">Concepto</label>
@@ -1541,19 +1556,13 @@ def render_budget_partida_matrix(
                             </div>
                             <div>
                                 {budget_amount_label_html}
-                                <input id="budget-amount-{escape(line_id)}" class="budget-line-total" type="number" step="0.01" min="0" name="budget_amount" value="{budget_amount_value:.2f}" data-line-id="{escape(line_id)}" style="width:100%;padding:9px 10px;border:1px solid #cbd5e1;border-radius:8px;font-weight:800;box-sizing:border-box;"{disabled}{' readonly' if distribution_only else ''}>
+                                {amount_html}
                             </div>
                             <div>{cuenta_field_html if can_edit else _render_matrix_cuenta_field(line_id, line, can_edit=False)}</div>
                             <div>
                                 {f'<button type="button" class="budget-spread-evenly" data-line-id="{escape(line_id)}" data-budget-target-kind="{"income" if clean_mode == "income" else "expense"}" style="background:#e0f2fe;color:#075985;border:1px solid #bae6fd;border-radius:999px;padding:8px 12px;font-size:12px;font-weight:800;cursor:pointer;white-space:nowrap;">Distribuir total</button>' if can_edit and not distribution_only else ''}
                             </div>
                         </div>
-                        <input type="hidden" name="version_id" value="{escape(version_id)}">
-                        <input type="hidden" name="tournament_key" value="{escape(tournament_key)}">
-                        {f'<input type="hidden" name="edition_year" value="{int(edition_year)}">' if edition_year is not None else ""}
-                        {f'<input type="hidden" name="phase_filter" value="{escape(str(phase_filter))}">' if phase_filter else ""}
-                        <input type="hidden" name="budget_view" value="{escape(budget_view)}">
-        <input type="hidden" name="budget_period" value="{escape(budget_period)}">
                         <div class="budget-excel-grid" style="overflow-x:auto;border:1px solid #e2e8f0;border-radius:12px;">
                         <table style="width:max-content;min-width:100%;border-collapse:collapse;font-size:11px;">
                             <thead>
@@ -1583,7 +1592,7 @@ def render_budget_partida_matrix(
                             cells.append(
                                 f'<td style="padding:4px;"><input type="number" step="0.01" min="0" '
                                 f'name="month_{month}_expense" value="{display}" data-budget-week-input="{escape(line_id)}" data-budget-week-kind="expense" '
-                                f'style="width:76px;padding:5px;border:1px solid #cbd5e1;border-radius:6px;text-align:right;"{disabled}></td>'
+                                f'style="width:76px;padding:5px;border:1px solid #cbd5e1;border-radius:6px;text-align:right;"></td>'
                             )
                         else:
                             cells.append(
@@ -1595,7 +1604,7 @@ def render_budget_partida_matrix(
                             cells.append(
                                 f'<td style="padding:4px;"><input type="number" step="0.01" min="0" '
                                 f'name="month_{month}_income" value="{value:.2f}" data-budget-week-input="{escape(line_id)}" data-budget-week-kind="income" '
-                                f'style="width:76px;padding:5px;border:1px solid #cbd5e1;border-radius:6px;text-align:right;"{disabled}></td>'
+                                f'style="width:76px;padding:5px;border:1px solid #cbd5e1;border-radius:6px;text-align:right;"></td>'
                             )
                         else:
                             cells.append(
@@ -1638,10 +1647,10 @@ def render_budget_partida_matrix(
                 return f"<tr>{''.join(cells)}</tr>"
 
             if clean_mode in {"full", "expenses"}:
-                html_parts.append(_row("Presupuesto gasto", "expense_plan", editable=True))
+                html_parts.append(_row("Presupuesto gasto", "expense_plan", editable=can_edit))
                 html_parts.append(_row("Gasto Real", "expense_real"))
             if clean_mode in {"full", "income"}:
-                html_parts.append(_row("Ingreso esperado", "income_plan", editable=True))
+                html_parts.append(_row("Ingreso esperado", "income_plan", editable=can_edit))
                 html_parts.append(_row("Ingreso real", "income_real"))
             if clean_mode in {"full", "expenses"} and show_committed:
                 html_parts.append(_row("Comprometido no pagado", "committed"))
@@ -1700,7 +1709,7 @@ def render_budget_partida_matrix(
                             {summary_html}
                         </div>
                         {action_controls_html if can_edit else '<div style="margin-top:8px;color:#64748b;">Edición disponible sólo en borrador o reforecast y con permiso presupuestal.</div>'}
-                    </form>
+                    {"</form>" if can_edit else ""}
                 </div>
                 """)
         html_parts.append("</div>")
