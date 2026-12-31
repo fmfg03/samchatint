@@ -9785,6 +9785,12 @@ def _admin_sortable_table_assets() -> str:
                     return compareValues(cellValue(a, columnIndex), cellValue(b, columnIndex), type, direction);
                 });
                 rows.forEach(function(row) { tbody.appendChild(row); });
+                table.querySelectorAll('th[aria-sort]').forEach(function(th) {
+                    th.removeAttribute('aria-sort');
+                });
+                if (header && header.hasAttribute('data-sort-key')) {
+                    header.setAttribute('aria-sort', direction === 'asc' ? 'ascending' : 'descending');
+                }
                 if (!markHeader) return;
                 table.querySelectorAll('th[data-sort-key]').forEach(function(th) {
                     th.removeAttribute('data-sort-dir');
@@ -9798,6 +9804,12 @@ def _admin_sortable_table_assets() -> str:
                     sortTable(table, Number.parseInt(defaultIndex, 10), defaultDir, false);
                 }
                 table.querySelectorAll('th[data-sort-key]').forEach(function(header) {
+                    if (header.querySelector('button')) return;
+                    var button = document.createElement('button');
+                    button.type = 'button';
+                    button.style.cssText = 'background:transparent;color:inherit;font:inherit;border:0;padding:4px;cursor:pointer;text-align:inherit';
+                    while (header.firstChild) button.appendChild(header.firstChild);
+                    header.appendChild(button);
                     header.addEventListener('click', function() {
                         var nextDir = header.getAttribute('data-sort-dir') === 'asc' ? 'desc' : 'asc';
                         sortTable(table, header.cellIndex, nextDir, true);

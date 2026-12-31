@@ -141,6 +141,9 @@ def test_coi_exportable_rows_include_selection_and_status_controls():
         ]
     )
 
+    assert 'aria-label="Seleccionar I-123456"' in html
+    assert 'aria-label="Generar póliza COI de I-123456"' in html
+    assert "20/08/2026" in html
     assert 'name="selected_documento_id"' in html
     assert f'value="{documento_id}"' in html
     assert (

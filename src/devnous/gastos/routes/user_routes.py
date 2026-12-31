@@ -5377,9 +5377,9 @@ def _render_coi_expense_status_form(
         f'<form method="POST" action="/admin/contabilidad/coi/gastos/{expense.id}/estado" '
         f'style="display:flex;gap:6px;align-items:center;min-width:170px;margin-top:4px;">'
         f'<input type="hidden" name="next" value="{escape(return_to, quote=True)}">'
-        f'<select name="coi_estado" style="min-width:130px;padding:6px 8px;">'
+        f'<select name="coi_estado" aria-label="Estado COI de {reference}" style="min-width:130px;padding:6px 8px;">'
         f'{_coi_estado_options(getattr(expense, "coi_estado", None))}</select>'
-        f'<button type="submit" class="button secondary" '
+        f'<button aria-label="Guardar estado COI de {reference}" type="submit" class="button secondary" '
         f'style="padding:6px 8px;font-size:12px;">Guardar</button>'
         f'</form><div class="muted" style="margin-top:4px;">'
         f'Clasificación: {admin_audit_time(audit.get("status_changed_at"))} · '
@@ -5472,7 +5472,7 @@ def _render_coi_exportable_lote_rows_html(
             f"/documentos/{documento_id}" if is_report else f"/gastos/{selection_id}"
         )
         coi_action = (
-            f'<a href="{export_path}/exportar-coi.xlsx" '
+            f'<a aria-label="Generar póliza COI de {doc_ref}" href="{export_path}/exportar-coi.xlsx" '
             f'class="button" style="padding:8px 12px;font-size:12px;">'
             "Generar póliza COI</a>"
         )
@@ -5487,7 +5487,7 @@ def _render_coi_exportable_lote_rows_html(
         )
         block_reason = escape(str(row.get("block_reason") or ""))
         selection = (
-            f'<input class="coi-selection-checkbox" type="checkbox" '
+            f'<input aria-label="Seleccionar {doc_ref}" class="coi-selection-checkbox" type="checkbox" '
             f'form="coi-export-form" name="{selection_name}" '
             f'value="{selection_id}">'
             if row.get("can_export")
@@ -5495,7 +5495,7 @@ def _render_coi_exportable_lote_rows_html(
         )
         if is_amex_report:
             coi_action += (
-                f' <a href="/admin/contabilidad/amex/informes/{documento_id}">'
+                f' <a aria-label="Preparar póliza del informe {doc_ref}" href="/admin/contabilidad/amex/informes/{documento_id}">'
                 "Preparar póliza del informe</a>"
             )
         cleanup_action = ""
@@ -5518,7 +5518,7 @@ def _render_coi_exportable_lote_rows_html(
             cleanup_action = (
                 ' <a class="button secondary cleanup-action-link" '
                 'style="padding:8px 12px;font-size:12px;" '
-                f'href="/admin/gastos/sin-cuenta-contable?'
+                f'aria-label="Atender en Limpieza contable {doc_ref}" href="/admin/gastos/sin-cuenta-contable?'
                 f'{escape(cleanup_query, quote=True)}'
                 f'#row-{focus_expense_id}">Atender en Limpieza contable</a>'
             )
@@ -5529,12 +5529,12 @@ def _render_coi_exportable_lote_rows_html(
                 f'<span class="muted">Bloqueada: {block_reason}</span>'
                 + cleanup_action
                 + (
-                    f' <a href="/admin/contabilidad/amex/informes/{documento_id}">Revisar AMEX</a>'
+                    f' <a aria-label="Revisar AMEX {doc_ref}" href="/admin/contabilidad/amex/informes/{documento_id}">Revisar AMEX</a>'
                     if is_amex_report
                     else ""
                 )
                 + (
-                    f' <a href="/informes-de-gastos/{documento.cuenta_gastos_id}/papel-poliza.xlsx" '
+                    f' <a aria-label="Descargar papel de revisión de {doc_ref}" href="/informes-de-gastos/{documento.cuenta_gastos_id}/papel-poliza.xlsx" '
                     'title="Papel de revisión; no contabilizado">'
                     "Descargar papel de revisión</a>"
                     if (
@@ -6158,7 +6158,7 @@ async def contabilidad_coi_view(
             <a class="button secondary" href="/documentos/todos/exportar-exceles.zip?tipo=SOLICITUD&situacion=cerradas">Descargar solicitudes de transferencia</a>
             <a class="button secondary" href="/documentos/todos/exportar-exceles.zip?situacion=cerradas">Descargar todo</a>
         </div>
-        <table>
+        <table aria-label="Gastos para exportación COI">
             <thead>
                 <tr>
                     <th><input id="coi-select-all" type="checkbox" aria-label="Seleccionar todas las pólizas visibles"></th>
@@ -6181,7 +6181,7 @@ async def contabilidad_coi_view(
     <div class="card">
         <h2 id="coi-historial-heading" style="margin:0 0 12px 0;">3. Historial e importaciones</h2>
         <h3 style="margin:0 0 12px 0;">Resumen por tipo de póliza</h3>
-        <table>
+        <table aria-label="Resumen por tipo de póliza">
             <thead><tr><th>Tipo</th><th>Pólizas</th><th>Debe</th><th>Haber</th></tr></thead>
             <tbody>{summary_rows if summary_rows else '<tr><td colspan="4" class="muted">Sin pólizas para el filtro seleccionado.</td></tr>'}</tbody>
         </table>
@@ -6191,14 +6191,14 @@ async def contabilidad_coi_view(
             <h3 style="margin:0;">Pólizas importadas</h3>
             <a href="/admin/contabilidad/coi/carga-masiva" class="button secondary">Cargar COI</a>
         </div>
-        <table>
+        <table aria-label="Pólizas importadas">
             <thead><tr><th>Fecha</th><th>Tipo</th><th>Número</th><th>Beneficiario</th><th>Concepto</th><th>Partidas</th><th>Debe</th><th>Haber</th><th>UUID</th><th>Archivo</th></tr></thead>
             <tbody>{poliza_rows if poliza_rows else '<tr><td colspan="10" class="muted">No hay pólizas COI para este período.</td></tr>'}</tbody>
         </table>
     </div>
     <div class="card">
         <h3 style="margin:0 0 12px 0;">Últimas importaciones COI</h3>
-        <table>
+        <table aria-label="Últimas importaciones COI">
             <thead><tr><th>Inicio</th><th>Archivo</th><th>Modo</th><th>Estado</th><th>Usuario</th></tr></thead>
             <tbody>{run_rows if run_rows else '<tr><td colspan="5" class="muted">Sin importaciones COI registradas.</td></tr>'}</tbody>
         </table>
@@ -6422,10 +6422,10 @@ async def contabilidad_manual_view(
             <td>{format_currency(sum(float(line.debe or 0) for line in poliza.lines) - sum(float(line.haber or 0) for line in poliza.lines))}</td>
             <td>
                 <div style="display:flex;gap:8px;flex-wrap:wrap;">
-                    <a class="button secondary" href="/admin/contabilidad/manual?poliza_id={poliza.id}&year={selected_year}&month={selected_month}">Editar</a>
+                    <a class="button secondary" aria-label="Editar póliza {escape(poliza.numero_poliza)}" href="/admin/contabilidad/manual?poliza_id={poliza.id}&year={selected_year}&month={selected_month}">Editar</a>
                     <form method="POST" action="/admin/contabilidad/manual/{poliza.id}/delete" onsubmit="return confirm('Esta acción eliminará la póliza manual y sus partidas.');">
                         <input type="hidden" name="return_to" value="/admin/contabilidad/manual?year={selected_year}&month={selected_month}">
-                        <button type="submit" class="button secondary" {'disabled' if period_closed or not can_manage_structure else ''}>Eliminar</button>
+                        <button aria-label="Eliminar póliza {escape(poliza.numero_poliza)}" type="submit" class="button secondary" {'disabled' if period_closed or not can_manage_structure else ''}>Eliminar</button>
                     </form>
                 </div>
             </td>
@@ -6520,7 +6520,7 @@ async def contabilidad_manual_view(
                     <h3 style="margin:0;">Partidas</h3>
                     <button type="button" class="button secondary" id="add-manual-line">Agregar línea</button>
                 </div>
-                <table id="manual-lines-table">
+                <table aria-label="Partidas de la póliza" id="manual-lines-table">
                     <thead><tr><th>#</th><th>Cuenta COI</th><th>Cuenta del sistema</th><th>Concepto</th><th>Mov.</th><th>Debe</th><th>Haber</th><th></th></tr></thead>
                     <tbody>{line_rows_html}</tbody>
                 </table>
@@ -6532,7 +6532,7 @@ async def contabilidad_manual_view(
         </div>
         <div class="card">
             <h2 style="margin:0 0 12px 0;">Pólizas manuales del período</h2>
-            <table>
+            <table aria-label="Pólizas manuales del período">
                 <thead><tr><th>Fecha</th><th>Tipo</th><th>Número</th><th>Beneficiario</th><th>Concepto</th><th>Partidas</th><th>Debe</th><th>Haber</th><th>Diferencia</th><th></th></tr></thead>
                 <tbody>{manual_rows if manual_rows else '<tr><td colspan="10" class="muted">No hay pólizas manuales para este período.</td></tr>'}</tbody>
             </table>
@@ -6542,7 +6542,7 @@ async def contabilidad_manual_view(
                 <h2 style="margin:0;">Bitácora contable reciente</h2>
                 <a href="/admin/contabilidad/auditoria?year={selected_year}&month={selected_month}" class="button secondary">Ver auditoría completa</a>
             </div>
-            <table>
+            <table aria-label="Bitácora contable reciente">
                 <thead><tr><th>Fecha</th><th>Acción</th><th>Entidad</th><th>Póliza</th><th>Usuario</th></tr></thead>
                 <tbody>{audit_rows if audit_rows else '<tr><td colspan="5" class="muted">Sin acciones auditadas en este período.</td></tr>'}</tbody>
             </table>
@@ -8336,7 +8336,7 @@ async def contabilidad_estado_mes_view(
         </div>
         <div class="card">
             <h2 style="margin:0 0 12px 0;">Importaciones del período</h2>
-            <table>
+            <table aria-label="Importaciones del período">
                 <thead><tr><th>Origen</th><th>Corridas</th><th>Archivo ejemplo</th><th>Modo</th><th>Estado</th></tr></thead>
                 <tbody>{import_table_rows if import_table_rows else '<tr><td colspan="5" class="muted">Sin imports contables en este período.</td></tr>'}</tbody>
             </table>
@@ -10121,7 +10121,7 @@ async def nomina_prenomina_view(
             <td>{format_currency(float(line.employer_charges_total or 0))}</td>
             <td>{format_currency(float(line.net_pay or 0))}</td>
             <td style="max-width:260px;">{escape((line.notes or '').splitlines()[0] if line.notes else '—')}</td>
-            <td><a class="button secondary" style="padding:6px 10px;" href="/admin/nomina/prenomina/recibo?run_line_id={line.id}">Ver recibo</a></td>
+            <td><a class="button secondary" style="padding:6px 10px;" aria-label="Ver recibo de {escape((line.payroll_employee.empleado.nombre if line.payroll_employee and line.payroll_employee.empleado else None) or '-')}" href="/admin/nomina/prenomina/recibo?run_line_id={line.id}">Ver recibo</a></td>
         </tr>
         """
         for line in run_lines
@@ -10172,7 +10172,7 @@ async def nomina_prenomina_view(
             <h2 style="margin:0 0 12px 0;">Cobertura contable de la corrida</h2>
             {f'<div style="background:#fee2e2;color:#991b1b;border:1px solid #fecaca;border-radius:10px;padding:12px 14px;margin:0 0 12px 0;"><strong>Faltan cuentas contables:</strong> {escape(", ".join(missing_labels))}. Completa `/admin/nomina/cuentas` antes de generar la póliza.</div>' if missing_labels else ''}
             {f'<div style="background:#fef3c7;color:#92400e;border:1px solid #fde68a;border-radius:10px;padding:12px 14px;margin:0 0 12px 0;"><strong>Se usarían cuentas sugeridas:</strong> {escape(", ".join(heuristic_labels))}. Confirma las cuentas para evitar diferencias contables.</div>' if heuristic_labels else ''}
-            <table>
+            <table aria-label="Cobertura contable de la corrida">
                 <thead><tr><th>Patrón</th><th>Propósito</th><th>Monto</th><th>Resolución</th><th>Origen</th><th>Código</th><th>Cuenta</th></tr></thead>
                 <tbody>{status_rows_html if status_rows_html else '<tr><td colspan="7" class="muted">Sin conceptos contables para esta corrida.</td></tr>'}</tbody>
             </table>
@@ -10280,7 +10280,7 @@ async def nomina_prenomina_view(
             {mapping_status_html}
             <div class="card">
                 <h2 style="margin:0 0 12px 0;">Detalle por empleado</h2>
-                <table>
+                <table aria-label="Detalle por empleado">
                     <thead>
                         <tr>
                             <th>Empleado</th>
@@ -10301,7 +10301,7 @@ async def nomina_prenomina_view(
             </div>
             <div class="card">
                 <h2 style="margin:0 0 12px 0;">Instrucciones de pago</h2>
-                <table>
+                <table aria-label="Instrucciones de pago">
                     <thead>
                         <tr>
                             <th>Tipo</th>
@@ -16063,13 +16063,14 @@ async def panel_operaciones_console(
             <td>${float(item.get("monto_total") or 0):,.2f}<div class="ops-cell-sub">{escape(admin_label(item.get("estado") or "-"))}</div></td>
             <td>{int(item.get("related_expense_count") or 0)}<div class="ops-cell-sub">${float(item.get("related_expense_total") or 0):,.2f}</div></td>
             <td>{
-                f'<a href="{escape(str(build_budget_commitment_expense_preview(item).get("generated_expense_href") or ""))}" style="color:#1d4ed8;text-decoration:none;font-weight:700;">{escape(str(build_budget_commitment_expense_preview(item).get("generated_expense_reference") or "Ver gasto"))}</a>'
-                if build_budget_commitment_expense_preview(item).get("generated_expense_href")
+                f'<a aria-label="{escape(str(preview.get("generated_expense_reference") or "Ver gasto"))} de {escape(str(item.get("numero_referencia") or "-"))}" href="{escape(str(preview.get("generated_expense_href") or ""))}" style="color:#1d4ed8;text-decoration:none;font-weight:700;">{escape(str(preview.get("generated_expense_reference") or "Ver gasto"))}</a>'
+                if preview.get("generated_expense_href")
                 else '<span style="color:#94a3b8;">Sin gasto</span>'
             }</td>
         </tr>
         """
         for item in tournament_commitments
+        for preview in [build_budget_commitment_expense_preview(item)]
     )
     active_commitment_html = (
         f"""
@@ -16605,7 +16606,7 @@ async def panel_operaciones_console(
                         {active_commitment_html}
                     </div>
                     <div class="table-shell ops-table-shell">
-                        <table>
+                        <table aria-label="Compromisos del torneo">
                             <thead>
                                 <tr>
                                     <th>Documento</th>
@@ -16632,7 +16633,7 @@ async def panel_operaciones_console(
                         </div>
                     </div>
                     <div class="table-shell ops-table-shell">
-                        <table>
+                        <table aria-label="Alertas de carpetas">
                             <thead>
                                 <tr>
                                     <th>Severidad</th>
@@ -31630,6 +31631,12 @@ def _sortable_table_assets() -> str:
                     return compareValues(cellValue(a, columnIndex), cellValue(b, columnIndex), type, direction);
                 });
                 rows.forEach(function(row) { tbody.appendChild(row); });
+                table.querySelectorAll('th[aria-sort]').forEach(function(th) {
+                    th.removeAttribute('aria-sort');
+                });
+                if (header && header.hasAttribute('data-sort-key')) {
+                    header.setAttribute('aria-sort', direction === 'asc' ? 'ascending' : 'descending');
+                }
                 if (!markHeader) return;
                 table.querySelectorAll('th[data-sort-key]').forEach(function(th) {
                     th.removeAttribute('data-sort-dir');
@@ -31643,6 +31650,12 @@ def _sortable_table_assets() -> str:
                     sortTable(table, Number.parseInt(defaultIndex, 10), defaultDir, false);
                 }
                 table.querySelectorAll('th[data-sort-key]').forEach(function(header, index) {
+                    if (header.querySelector('button')) return;
+                    var button = document.createElement('button');
+                    button.type = 'button';
+                    button.style.cssText = 'background:transparent;color:inherit;font:inherit;border:0;padding:4px;cursor:pointer;text-align:inherit';
+                    while (header.firstChild) button.appendChild(header.firstChild);
+                    header.appendChild(button);
                     header.addEventListener('click', function() {
                         var nextDir = header.getAttribute('data-sort-dir') === 'asc' ? 'desc' : 'asc';
                         sortTable(table, header.cellIndex, nextDir, true);
@@ -42742,19 +42755,24 @@ def _informe_reembolso_payment_state(
 def _informe_reembolso_proof_links(
     *, cuenta_id: UUIDType, documento: Optional[Any], settlement: Optional[Any],
     documento_metas: Dict[Any, List[Any]], settlement_metas: Dict[Any, List[Any]],
+    report_reference: str = "",
 ) -> List[str]:
+    context = (
+        f'aria-label="Ver comprobante de transferencia de {escape(report_reference)}" '
+        if report_reference else ""
+    )
     links: List[str] = []
     if documento is not None:
         for meta in documento_metas.get(documento.id, []):
             if (getattr(meta, "categoria", "") or "").strip().lower() == "comprobante_pago":
                 links.append(
-                    f'<a href="/documentos/{documento.id}/adjuntos/{meta.id}" '
+                    f'<a {context}href="/documentos/{documento.id}/adjuntos/{meta.id}" '
                     f'target="_blank" rel="noopener noreferrer">Ver comprobante de transferencia</a>'
                 )
     if settlement is not None:
         for meta in settlement_metas.get(settlement.id, []):
             links.append(
-                f'<a href="/informes-de-gastos/{cuenta_id}/reembolsos/'
+                f'<a {context}href="/informes-de-gastos/{cuenta_id}/reembolsos/'
                 f'{settlement.id}/adjuntos/{meta.id}" target="_blank" '
                 f'rel="noopener noreferrer">Ver comprobante de transferencia</a>'
             )
@@ -42802,6 +42820,10 @@ def _render_informe_reembolso_payment_html(
         f'<p>{proof_html}</p>'
         '</section>'
     )
+
+
+def _report_count(count: int, singular: str, plural: str) -> str:
+    return f"{count} {singular if count == 1 else plural}"
 
 
 @router.get("/informes-de-gastos", response_class=HTMLResponse)
@@ -43117,16 +43139,18 @@ async def cuentas_de_gastos_list(
             'no_aplica': 'No aplica',
         }
         proof_links = _informe_reembolso_proof_links(
+            report_reference=f"I-{cuenta.referencia_base}",
             cuenta_id=cuenta.id,
             documento=payment_doc if payment_state == 'pagado' else None,
             settlement=payment_settlement if payment_state == 'pagado' else None,
             documento_metas=reembolso_adj_by_doc,
             settlement_metas=reembolso_adj_by_id,
         )
+        report_ref = f"I-{escape(cuenta.referencia_base)}"
         payment_link = (
-            f'<a href="/documentos/{payment_doc.id}">Ver solicitud</a>'
+            f'<a aria-label="Ver solicitud de {report_ref}" href="/documentos/{payment_doc.id}">Ver solicitud</a>'
             if payment_doc is not None else (
-                f'<a href="/informes-de-gastos/{cuenta.id}/reembolsos/'
+                f'<a aria-label="Ver reembolso de {report_ref}" href="/informes-de-gastos/{cuenta.id}/reembolsos/'
                 f'{payment_settlement.id}">Ver reembolso</a>'
                 if payment_settlement is not None else ''
             )
@@ -43141,7 +43165,9 @@ async def cuentas_de_gastos_list(
 
         nombre_display = getattr(cuenta, "nombre", None) and (cuenta.nombre or "").strip()
         titulo_cuenta = escape(nombre_display) if nombre_display else escape(cuenta.referencia_base)
-        sub_label = f"I-{escape(cuenta.referencia_base)}" + (f" · {data['num_solicitudes']} solicitudes" if data['num_solicitudes'] else "")
+        sub_label = report_ref
+        if data["num_solicitudes"]:
+            sub_label += " · " + _report_count(data["num_solicitudes"], "solicitud", "solicitudes")
         solicitante_nombre = (
             escape(cuenta.empleado.nombre)
             if cuenta.empleado and cuenta.empleado.nombre
@@ -43194,7 +43220,7 @@ async def cuentas_de_gastos_list(
         ):
             cerrar_cell = (
                 '<form method="POST" action="/informes-de-gastos/' + str(cuenta.id)
-                + '/cerrar" style="display:inline-flex;margin:0;"><button type="submit" style="background: #ff9800; color: white; border: none; padding: 5px 10px; border-radius: 4px; cursor: pointer; font-size: 12px; white-space:nowrap;" onclick="return confirm(\'¿Cerrar este informe de gastos? No podrás agregar más gastos.\')">Cerrar</button></form>'
+                + f'/cerrar" style="display:inline-flex;margin:0;"><button aria-label="Cerrar informe {report_ref}" type="submit" style="background: #ff9800; color: white; border: none; padding: 5px 10px; border-radius: 4px; cursor: pointer; font-size: 12px; white-space:nowrap;" onclick="return confirm(\'¿Cerrar este informe de gastos? No podrás agregar más gastos.\')">Cerrar</button></form>'
             )
         cancelar_borrador_cell = ''
         if (
@@ -43209,7 +43235,7 @@ async def cuentas_de_gastos_list(
             cancelar_borrador_cell = (
                 '<form method="POST" action="/informes-de-gastos/' + str(cuenta.id)
                 + '/cancelar-borrador" style="display:inline-flex;margin:0;">'
-                '<button type="submit" style="background:#991b1b;color:white;border:none;'
+                f'<button aria-label="Cancelar borrador {report_ref}" type="submit" style="background:#991b1b;color:white;border:none;'
                 'padding:5px 10px;border-radius:4px;cursor:pointer;font-size:12px;white-space:nowrap;" '
                 'onclick="return confirm(\'¿Cancelar este informe vacío? Se conservará el registro de auditoría.\')">'
                 'Cancelar borrador</button></form>'
@@ -43233,7 +43259,7 @@ async def cuentas_de_gastos_list(
             <td data-sort-value="{escape(fecha_aprobacion_sort)}">{fecha_aprobacion_informe}</td>
             <td data-sort-value="{escape(ro_sort)}" style="white-space: nowrap;">{ro_cell}</td>
             <td class="table-status">{estado_badge}</td>
-            <td class="table-value-nowrap" data-sort-value="{escape(_sort_value_attr(data['num_expenses'], kind='number'))}">{data['num_expenses']} gastos</td>
+            <td class="table-value-nowrap" data-sort-value="{escape(_sort_value_attr(data['num_expenses'], kind='number'))}">{_report_count(data['num_expenses'], 'gasto', 'gastos')}</td>
             <td class="table-value-nowrap" data-sort-value="{escape(_sort_value_attr(data['total_gastos'], kind='money'))}">{format_currency(data['total_gastos'], cuenta_currency)}</td>
             <td class="table-value-nowrap" data-sort-value="{escape(_sort_value_attr(data['monto_solicitado'], kind='money'))}">{format_currency(data['monto_solicitado'], cuenta_currency)}</td>
             <td class="table-value-nowrap">{escape(cuenta_currency)}</td>
@@ -43244,7 +43270,7 @@ async def cuentas_de_gastos_list(
             <td data-sort-value="{escape(_sort_value_attr(cuenta.created_at, kind='date'))}">{admin_date(cuenta.created_at, timestamp=True)}</td>
             <td class="table-actions-cell">
                 <div class="table-actions inline-actions" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;min-width:150px;">
-                <a href="/informes-de-gastos/{cuenta.id}" style="color: #4CAF50; text-decoration: none; white-space:nowrap;">Abrir informe</a>
+                <a aria-label="Abrir informe {report_ref}" href="/informes-de-gastos/{cuenta.id}" style="color: #4CAF50; text-decoration: none; white-space:nowrap;">Abrir informe</a>
                 {cerrar_cell}
                 {cancelar_borrador_cell}
                 </div>
@@ -43387,7 +43413,7 @@ async def cuentas_de_gastos_list(
                         </div>
                     </div>
                     <div class="table-shell">
-            <table id="informes-table" data-sortable-table data-default-sort-index="5" data-default-sort-dir="desc">
+            <table aria-label="Informes de gastos" id="informes-table" data-sortable-table data-default-sort-index="5" data-default-sort-dir="desc">
                 <thead>
                     <tr>
                         <th data-sort-key="informe" data-sort-type="text">Informe de Gastos</th>
