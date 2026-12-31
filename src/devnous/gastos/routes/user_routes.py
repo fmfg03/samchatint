@@ -3101,18 +3101,18 @@ def _render_manual_poliza_line_rows(
             f"""
             <tr class="manual-line-row">
                 <td>{idx}</td>
-                <td><input type="text" name="cuenta_codigo" value="{_html_value(row.get('cuenta_codigo'))}" placeholder="Ej. 5100-001"></td>
+                <td><input type="text" name="cuenta_codigo" aria-label="Cuenta COI, partida {idx}" value="{_html_value(row.get('cuenta_codigo'))}" placeholder="Ej. 5100-001"></td>
                 <td>
-                    <select name="cuenta_contable_id" data-autofill-code="1">
+                    <select name="cuenta_contable_id" aria-label="Cuenta del sistema, partida {idx}" data-autofill-code="1">
                         <option value="">Cuenta del sistema (opcional)</option>
                         {option_markup or cuenta_options}
                     </select>
                 </td>
-                <td><input type="text" name="concepto_linea" value="{_html_value(row.get('concepto'))}" placeholder="Concepto de la partida"></td>
-                <td><input type="text" name="movimiento_no" value="{_html_value(row.get('movimiento_no'))}" placeholder="Mov."></td>
-                <td><input type="number" step="0.01" min="0" name="debe" value="{_html_value(row.get('debe'))}"></td>
-                <td><input type="number" step="0.01" min="0" name="haber" value="{_html_value(row.get('haber'))}"></td>
-                <td><button type="button" class="button secondary" data-remove-line="1">Quitar</button></td>
+                <td><input type="text" name="concepto_linea" aria-label="Concepto, partida {idx}" value="{_html_value(row.get('concepto'))}" placeholder="Concepto de la partida"></td>
+                <td><input type="text" name="movimiento_no" aria-label="Movimiento, partida {idx}" value="{_html_value(row.get('movimiento_no'))}" placeholder="Mov."></td>
+                <td><input type="number" step="0.01" min="0" name="debe" aria-label="Debe, partida {idx}" value="{_html_value(row.get('debe'))}"></td>
+                <td><input type="number" step="0.01" min="0" name="haber" aria-label="Haber, partida {idx}" value="{_html_value(row.get('haber'))}"></td>
+                <td><button type="button" class="button secondary" data-remove-line="1" aria-label="Quitar, partida {idx}">Quitar</button></td>
             </tr>
             """
         )
@@ -6474,8 +6474,8 @@ async def contabilidad_manual_view(
         </div>
         <div class="card">
             <form method="GET" action="/admin/contabilidad/manual" class="toolbar" style="align-items:end;">
-                <div><label>Año</label><input type="number" name="year" value="{selected_year}"></div>
-                <div><label>Mes</label><input type="number" min="1" max="12" name="month" value="{selected_month}"></div>
+                <div><label>Año</label><input aria-label="Año" type="number" name="year" value="{selected_year}"></div>
+                <div><label>Mes</label><input aria-label="Mes" type="number" min="1" max="12" name="month" value="{selected_month}"></div>
                 <div><button type="submit" class="button secondary">Cambiar período</button></div>
                 {f'<div><a href="/admin/contabilidad/manual?year={selected_year}&month={selected_month}" class="button secondary">Nueva póliza</a></div>' if selected_poliza else ''}
             </form>
@@ -6493,18 +6493,18 @@ async def contabilidad_manual_view(
             <form method="POST" action="/admin/contabilidad/manual">
                 <input type="hidden" name="poliza_id" value="{selected_poliza.id if selected_poliza else ''}">
                 <div class="grid">
-                    <div><label>Año</label><input type="number" name="year" value="{selected_year}" required></div>
-                    <div><label>Mes</label><input type="number" name="month" min="1" max="12" value="{selected_month}" required></div>
-                    <div><label>Tipo póliza</label><select name="tipo_poliza" id="tipo-poliza-select" required><option value="Di" {_selected_attr(selected_tipo_poliza, 'Di')}>Diario</option><option value="Eg" {_selected_attr(selected_tipo_poliza, 'Eg')}>Egreso</option><option value="Ig" {_selected_attr(selected_tipo_poliza, 'Ig')}>Ingreso</option></select></div>
+                    <div><label>Año *</label><input aria-label="Año" type="number" name="year" value="{selected_year}" required aria-required="true"></div>
+                    <div><label>Mes *</label><input aria-label="Mes" type="number" name="month" min="1" max="12" value="{selected_month}" required aria-required="true"></div>
+                    <div><label>Tipo póliza *</label><select aria-label="Tipo póliza" name="tipo_poliza" id="tipo-poliza-select" required aria-required="true"><option value="Di" {_selected_attr(selected_tipo_poliza, 'Di')}>Diario</option><option value="Eg" {_selected_attr(selected_tipo_poliza, 'Eg')}>Egreso</option><option value="Ig" {_selected_attr(selected_tipo_poliza, 'Ig')}>Ingreso</option></select></div>
                     <div>
                         <label>Número póliza</label>
-                        <input type="text" id="numero-poliza-display" value="{_html_value(auto_numero_value)}" readonly>
+                        <input aria-label="Número póliza" type="text" id="numero-poliza-display" value="{_html_value(auto_numero_value)}" readonly>
                         <small class="muted">{'Consecutivo automático inmutable para pólizas manuales.' if selected_poliza else 'Se asigna automáticamente al guardar, según tipo y período.'}</small>
                     </div>
-                    <div><label>Fecha póliza</label><input type="date" name="fecha_poliza" value="{_html_value((selected_poliza.fecha_poliza.date() if selected_poliza and selected_poliza.fecha_poliza else date(selected_year, selected_month, 1)))}" required></div>
-                    <div><label>Beneficiario</label><input type="text" name="beneficiario_nombre" value="{_html_value(selected_poliza.beneficiario_nombre if selected_poliza else '')}"></div>
-                    <div style="grid-column:1/-1;"><label>Concepto resumen</label><input type="text" name="concepto_resumen" value="{_html_value(selected_poliza.concepto_resumen if selected_poliza else '')}" required></div>
-                    <div style="grid-column:1/-1;"><label>Concepto completo</label><textarea name="concepto" rows="2">{_html_value(selected_poliza.concepto if selected_poliza else '')}</textarea></div>
+                    <div><label>Fecha póliza *</label><input aria-label="Fecha póliza" type="date" name="fecha_poliza" value="{_html_value((selected_poliza.fecha_poliza.date() if selected_poliza and selected_poliza.fecha_poliza else date(selected_year, selected_month, 1)))}" required aria-required="true"></div>
+                    <div><label>Beneficiario</label><input aria-label="Beneficiario" type="text" name="beneficiario_nombre" value="{_html_value(selected_poliza.beneficiario_nombre if selected_poliza else '')}"></div>
+                    <div style="grid-column:1/-1;"><label>Concepto resumen *</label><input aria-label="Concepto resumen" type="text" name="concepto_resumen" value="{_html_value(selected_poliza.concepto_resumen if selected_poliza else '')}" required aria-required="true"></div>
+                    <div style="grid-column:1/-1;"><label>Concepto completo</label><textarea aria-label="Concepto completo" name="concepto" rows="2">{_html_value(selected_poliza.concepto if selected_poliza else '')}</textarea></div>
                 </div>
                 <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin:18px 0 12px 0;">
                     <h3 style="margin:0;">Partidas</h3>
@@ -6539,21 +6539,7 @@ async def contabilidad_manual_view(
         </div>
     </div>
     <template id="manual-line-template">
-        <tr class="manual-line-row">
-            <td>__INDEX__</td>
-            <td><input type="text" name="cuenta_codigo" placeholder="Ej. 5100-001"></td>
-            <td>
-                <select name="cuenta_contable_id" data-autofill-code="1">
-                    <option value="">Cuenta del sistema (opcional)</option>
-                    {"".join(f'<option value="{cuenta.id}" data-code="{escape(cuenta.codigo)}">{escape(cuenta.codigo)} · {escape(cuenta.nombre)}</option>' for cuenta in cuentas)}
-                </select>
-            </td>
-            <td><input type="text" name="concepto_linea" placeholder="Concepto de la partida"></td>
-            <td><input type="text" name="movimiento_no" placeholder="Mov."></td>
-            <td><input type="number" step="0.01" min="0" name="debe"></td>
-            <td><input type="number" step="0.01" min="0" name="haber"></td>
-            <td><button type="button" class="button secondary" data-remove-line="1">Quitar</button></td>
-        </tr>
+        {_render_manual_poliza_line_rows(cuentas, rows=[dict()])}
     </template>
     <script>
         const suggestedNumbers = {{
@@ -6571,6 +6557,10 @@ async def contabilidad_manual_view(
             tableBody.querySelectorAll('tr.manual-line-row').forEach((row, index) => {{
                 const firstCell = row.querySelector('td');
                 if (firstCell) firstCell.textContent = String(index + 1);
+                row.querySelectorAll('[aria-label]').forEach(control => {{
+                    const field = control.getAttribute('aria-label').split(', partida ')[0];
+                    control.setAttribute('aria-label', field + ', partida ' + (index + 1));
+                }});
             }});
         }}
         function attachRowHandlers(row) {{
@@ -8312,8 +8302,8 @@ async def contabilidad_estado_mes_view(
             <h1 style="margin:0 0 8px 0;">Estado contable del mes</h1>
             <p class="muted" style="margin:0 0 16px 0;">Vista ejecutiva del período para revisar COI, auxiliar, banco e integración de conciliación antes de cierre.</p>
             <form method="GET" action="/admin/contabilidad/estado" class="toolbar">
-                <div><label>Año</label><input type="number" name="year" value="{selected_year}"></div>
-                <div><label>Mes</label><input type="number" min="1" max="12" name="month" value="{selected_month}"></div>
+                <div><label>Año</label><input aria-label="Año" type="number" name="year" value="{selected_year}"></div>
+                <div><label>Mes</label><input aria-label="Mes" type="number" min="1" max="12" name="month" value="{selected_month}"></div>
                 <div style="display:flex;align-items:end;gap:8px;"><button type="submit" class="button">Filtrar</button><a href="/admin/contabilidad/estado" class="button secondary">Limpiar</a></div>
             </form>
         </div>
@@ -10255,7 +10245,7 @@ async def nomina_prenomina_view(
                 {f'<div style="background:#fef3c7;color:#92400e;border:1px solid #fde68a;border-radius:10px;padding:12px 14px;margin:0 0 16px 0;"><strong>⚠️ Advertencia:</strong> {escape(warning_msg)}</div>' if warning_msg else ''}
                 {f'<div style="background:#fee2e2;color:#991b1b;border:1px solid #fecaca;border-radius:10px;padding:12px 14px;margin:0 0 16px 0;"><strong>❌ Error:</strong> {escape(error_msg)}</div>' if error_msg else ''}
                 <form method="GET" action="/admin/nomina/prenomina" class="toolbar" style="margin-bottom:12px;">
-                    <div style="min-width:420px;"><label>Período</label><select name="period_id">{period_options}</select></div>
+                    <div style="min-width:420px;"><label>Período</label><select aria-label="Período" name="period_id">{period_options}</select></div>
                     <div><button type="submit" class="button secondary">Cambiar período</button></div>
                     <div><a href="/admin/nomina/periodos" class="button secondary">Crear período</a></div>
                 </form>
@@ -16531,7 +16521,7 @@ async def panel_operaciones_console(
                             <div class="ops-filter-grid">
                                 <div>
                                     <label>Torneo</label>
-                                    <select name="tournament_id">
+                                    <select aria-label="Torneo" name="tournament_id">
                                         {tournament_options or '<option value="">Sin torneos</option>'}
                                     </select>
                                 </div>
@@ -41802,14 +41792,14 @@ async def crear_cuenta_de_gastos_form(
             <p class="section-note" style="margin:0 0 18px 0;">Se creará un informe de gastos con su documento principal. Las solicitudes de transferencia se agregan desde el detalle del informe.</p>
             <form method="POST" action="/informes-de-gastos/crear" id="form-crear-cuenta">
                 <div class="form-group">
-                    <label>Beneficiario del informe</label>
+                    <strong>Beneficiario del informe</strong>
                     {regional_operator_control}
                     {petty_cash_control}
                     {beneficiary_employee_control}
                 </div>
                 <div class="form-group" id="informe-bank-account-group">
                     <label for="proveedor_cliente_id">Cuenta bancaria del beneficiario *</label>
-                    <select name="proveedor_cliente_id" id="proveedor_cliente_id" required>
+                    <select name="proveedor_cliente_id" id="proveedor_cliente_id" required aria-required="true" aria-invalid="false">
                         {bank_account_options}
                     </select>
                     <small>La cuenta debe pertenecer al empleado u operador regional seleccionado.</small>
@@ -41825,7 +41815,7 @@ async def crear_cuenta_de_gastos_form(
                     <small>{escape(ro_crear_informe_help)}</small>
                 </div>
                 <div class="form-group">
-                    <label>Tipo de gasto</label>
+                    <label for="tipo_cuenta">Tipo de gasto</label>
                     <select name="tipo_cuenta" id="tipo_cuenta">
                         <option value="local" {"selected" if preserve_tipo == "local" else ""}>Local</option>
                         <option value="viaje" {"selected" if preserve_tipo == "viaje" else ""}>Viaje</option>
@@ -41835,7 +41825,7 @@ async def crear_cuenta_de_gastos_form(
                 </div>
                 <div id="proyecto-fields-crear" class="form-group">
                     <label for="torneo_id_crear">Torneo/Proyecto *</label>
-                    <select name="torneo_id" id="torneo_id_crear">
+                    <select name="torneo_id" id="torneo_id_crear" aria-required="true">
                         {torneo_options}
                     </select>
                     <label for="fase_crear" style="margin-top: 12px; display: block;">Fase/Subproyecto (opcional)</label>
@@ -41851,8 +41841,8 @@ async def crear_cuenta_de_gastos_form(
                     <small>Todas las categorías del proyecto se seleccionan inicialmente.</small>
                 </div>
                 <div class="form-group">
-                    <label for="edicion_crear">Edición</label>
-                    <input type="number" name="edicion" id="edicion_crear" min="1900" max="2100" value="{escape(preserve_edicion)}" required>
+                    <label for="edicion_crear">Edición *</label>
+                    <input type="number" name="edicion" id="edicion_crear" min="1900" max="2100" value="{escape(preserve_edicion)}" required aria-required="true" aria-invalid="false">
                 </div>
                 <div class="form-group">
                     <label for="currency_crear">Moneda</label>
@@ -41892,10 +41882,27 @@ async def crear_cuenta_de_gastos_form(
                     var accountSelect = document.getElementById("proveedor_cliente_id");
                     if (!accountSelect) return;
 
+                    // Keep native validation. Announce errors only after a failed attempt.
+                    const reportForm = accountSelect.form;
+                    reportForm.addEventListener("invalid", function(event) {{
+                        event.target.setAttribute("aria-invalid", "true");
+                    }}, true);
+                    reportForm.addEventListener("input", function(event) {{
+                        event.target.removeAttribute("aria-invalid");
+                    }});
+
+                    function syncRequired(select) {{
+                        select.setAttribute("aria-required", String(select.required));
+                        select.setAttribute("aria-invalid", "false");
+                        const label = select.labels[0];
+                        if (label) label.textContent = label.textContent.replace(/ [*]$/, "") + (select.required ? " *" : "");
+                    }}
+
                     function setEmployeeDisabled(disabled) {{
                         if (!employeeSelect || employeeSelect.tagName !== "SELECT") return;
                         employeeSelect.disabled = disabled;
                         employeeSelect.required = !disabled;
+                        syncRequired(employeeSelect);
                     }}
 
                     function regionalAccountOption(selected) {{
@@ -41911,6 +41918,7 @@ async def crear_cuenta_de_gastos_form(
                     }}
 
                     async function loadEmployeeAccounts() {{
+                        accountSelect.setAttribute("aria-invalid", "false");
                         if (!employeeSelect || employeeSelect.tagName !== "SELECT" || !employeeSelect.value) return;
                         accountSelect.innerHTML = '<option value="" selected disabled>Cargando cuentas...</option>';
                         try {{
@@ -41954,6 +41962,7 @@ async def crear_cuenta_de_gastos_form(
                         if (!operatorSelect) return;
                         operatorSelect.disabled = disabled;
                         operatorSelect.required = !disabled && operatorToggle && operatorToggle.checked;
+                        syncRequired(operatorSelect);
                     }}
 
                     function resetToRequester() {{
@@ -41966,6 +41975,7 @@ async def crear_cuenta_de_gastos_form(
                     }}
 
                     function applyBeneficiaryMode() {{
+                        accountSelect.setAttribute("aria-invalid", "false");
                         var operatorEnabled = !!(operatorToggle && operatorToggle.checked);
                         var employeeEnabled = !!(employeeToggle && employeeToggle.checked);
                         var pettyToggle = selectedPettyToggle();
