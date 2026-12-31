@@ -167,6 +167,7 @@ from ..services.budget_concept_account_service import (
     build_cleanup_accounting_display,
     resolve_effective_budget_concept,
 )
+from .navigation_ui import CONTENT_TARGET, SKIP_LINK, module_menu
 from ..services.customer_success_usage import (
     build_customer_success_usage_report,
     customer_success_usage_csv_rows,
@@ -1076,6 +1077,7 @@ def _render_admin_nav_link(
     return f"""
         <a
             href="{href}"
+            {'aria-current="page"' if active else ''}
             style="
                 text-decoration:none;
                 padding:10px 14px;
@@ -1277,6 +1279,7 @@ def render_admin_navigation(
         """
     tracker_script = render_customer_success_usage_tracker_script()
     return f"""
+    {SKIP_LINK}
     <section
         style="
             margin:0 0 22px 0;
@@ -1308,12 +1311,13 @@ def render_admin_navigation(
                 {identity_link_html}
                 <a
                     href="/logout"
-                    style="text-decoration:none;padding:10px 14px;border-radius:14px;border:1px solid #fecaca;background:#7f1d1d;color:#fff;font-size:13px;font-weight:700;"
+                    style="text-decoration:none;padding:10px 14px;border-radius:14px;border:1px solid #cbd5e1;background:#334155;color:#fff;font-size:13px;font-weight:700;"
                 >Salir</a>
             </div>
         </div>
-        <div>{grouped_nav_html}</div>
+        <nav aria-label="Administración">{module_menu("Módulos", grouped_nav_html)}</nav>
     </section>
+    {CONTENT_TARGET}
     {tracker_script}
     """
 

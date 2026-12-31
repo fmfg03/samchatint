@@ -387,6 +387,7 @@ from ..services.telegram_outbox_service import (
     flush_pending_outbox_notifications,
     list_outbox_for_console,
 )
+from .navigation_ui import CONTENT_TARGET, SKIP_LINK, module_menu
 from ..services.customer_success_usage import (
     record_customer_success_usage_heartbeat,
     render_customer_success_usage_tracker_script,
@@ -1671,8 +1672,16 @@ def _render_domain_subnav(
                 <div style="margin-top:4px;color:#475569;font-size:13px;line-height:1.5;">{escape(description)}</div>
             </div>
         </div>
-        <div style="display:flex;gap:8px;flex-wrap:wrap;">{links}</div>
+        <nav aria-label="{escape(title)}">
+            {module_menu(f"Opciones de {title}", f'<div style="display:flex;gap:8px;flex-wrap:wrap;">{links}</div>')}
+        </nav>
     </section>
+    <script>
+        (() => {{
+            const target = document.getElementById('contenido-principal');
+            if (target) document.currentScript.before(target);
+        }})();
+    </script>
     """
 
 
@@ -13382,6 +13391,7 @@ def render_top_navigation(current_empleado: Empleado, active_area: Optional[str]
         <a
             class="top-link"
             href="{href}"
+            {'aria-current="page"' if key == active_area else ''}
             style="
                 text-decoration:none;
                 padding:10px 14px;
@@ -13401,8 +13411,10 @@ def render_top_navigation(current_empleado: Empleado, active_area: Optional[str]
 
     tracker_script = render_customer_success_usage_tracker_script()
     return f"""
+    {SKIP_LINK}
     <nav
         class="top-nav"
+        aria-label="Navegación principal"
         style="
             margin:-24px -24px 18px;
             padding:18px 20px;
@@ -13433,7 +13445,7 @@ def render_top_navigation(current_empleado: Empleado, active_area: Optional[str]
             >sam.chat</span>
             <div>
                 <div style="font-size:11px;text-transform:uppercase;letter-spacing:.12em;color:#94a3b8;margin-bottom:8px;">Navegación principal</div>
-                <div class="top-links" style="display:flex;gap:8px;flex-wrap:wrap;">{links_html}</div>
+                {module_menu("Módulos", f'<div class="top-links" style="display:flex;gap:8px;flex-wrap:wrap;">{links_html}</div>')}
             </div>
         </div>
         <div class="top-nav-right" style="display:flex;align-items:flex-start;gap:12px;flex-wrap:wrap;">
@@ -13539,18 +13551,19 @@ def render_top_navigation(current_empleado: Empleado, active_area: Optional[str]
                 href="/logout"
                 style="
                     text-decoration:none;
-                    background:#7f1d1d;
+                    background:#334155;
                     color:#fff;
                     padding:10px 14px;
                     border-radius:14px;
                     font-size:13px;
                     font-weight:700;
-                    border:1px solid rgba(254,202,202,.18);
+                    border:1px solid #64748b;
                 "
             >Salir</a>
         </div>
         {impersonation_html}
     </nav>
+    {CONTENT_TARGET}
     {tracker_script}
     """
 
@@ -16697,19 +16710,19 @@ async def panel(
             "Proveedores · Solo lectura</a>"
         )
     hero_side_html = f"""
-        <div class="eyebrow">Workspace</div>
-        <div style="font-size:20px;font-weight:800;letter-spacing:-.03em;color:var(--shell-ink);">Panel de administración</div>
+        <div class="eyebrow">Espacio de trabajo</div>
+        <div style="font-size:20px;font-weight:800;letter-spacing:-.03em;color:var(--shell-ink);">Tu sesión</div>
         <div class="section-note" style="margin-top:8px;">Entrada común para operación, solicitudes y gobierno del sistema sin cambiar de contexto.</div>
         <div class="meta-grid" style="margin-top:14px;">
             <div class="meta-card">
                 <span>Rol activo</span>
-                <strong style="font-size:1rem;">{escape(rol)}</strong>
-                <small>Facultades heredadas del backend interno.</small>
+                <strong style="font-size:1rem;">{escape(admin_label(rol))}</strong>
+                <small>Permisos asociados a tu rol.</small>
             </div>
             <div class="meta-card">
                 <span>Modo</span>
                 <strong style="font-size:1rem;">Interno</strong>
-                <small>Workspace compartido con React shell.</small>
+                <small>Acceso a los módulos de administración.</small>
             </div>
         </div>
     """
