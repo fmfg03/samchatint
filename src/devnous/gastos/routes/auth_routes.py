@@ -1010,6 +1010,10 @@ async def identity_switch_page(
                 text-decoration:none;
                 cursor:pointer;
             }}
+            .link {{
+                background:#e2e8f0;
+                color:#334155;
+            }}
             button.secondary {{
                 background:#7f1d1d;
             }}
