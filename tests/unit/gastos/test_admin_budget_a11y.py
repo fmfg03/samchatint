@@ -14,6 +14,7 @@ def test_read_only_weeks_are_text_and_editors_keep_the_form():
 
     display = render(False)
     assert "<input" not in display
+    assert 'aria-label="Distribución semanal · General · Viaje"' in display
     assert "<form" not in display
     assert "$150.00</output>" in display
     assert "$123.00</td>" in display

@@ -944,7 +944,7 @@ def _render_budget_aggregate_matrix(
                         {escape(str(line.get("concept_name") or "Partida"))}
                     </div>
                     <div class="budget-excel-grid" style="overflow-x:auto;border:1px solid #e2e8f0;border-radius:12px;">
-                        <table style="width:max-content;min-width:100%;border-collapse:collapse;font-size:12px;">
+                        <table aria-label="Presupuesto por período · {escape(phase)} · {escape(str(line.get('concept_name') or 'Partida'))}" style="width:max-content;min-width:100%;border-collapse:collapse;font-size:12px;">
                             <thead>
                                 <tr style="background:#f8fafc;">
                                     <th style="text-align:left;padding:8px 10px;border-bottom:1px solid #e2e8f0;position:sticky;left:0;background:#f8fafc;z-index:2;min-width:170px;">Renglón</th>
@@ -1564,7 +1564,7 @@ def render_budget_partida_matrix(
                             </div>
                         </div>
                         <div class="budget-excel-grid" style="overflow-x:auto;border:1px solid #e2e8f0;border-radius:12px;">
-                        <table style="width:max-content;min-width:100%;border-collapse:collapse;font-size:11px;">
+                        <table aria-label="Distribución semanal · {escape(phase)} · {escape(str(line.get('concept_name') or 'Sin concepto'))}" style="width:max-content;min-width:100%;border-collapse:collapse;font-size:11px;">
                             <thead>
                                 <tr style="background:#f8fafc;">
                                     <th style="text-align:left;padding:6px 10px;border-bottom:1px solid #e2e8f0;position:sticky;left:0;background:#f8fafc;z-index:2;min-width:150px;">Renglón</th>

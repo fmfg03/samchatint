@@ -3536,7 +3536,7 @@ async def admin_dashboard(
     <!DOCTYPE html>
     <html>
     <head>
-        <title>Gastos Admin - Copa Telmex</title>
+        <title>Administración de gastos - SamChat</title>
         <style>
             {_admin_workspace_styles("1240px")}
         </style>

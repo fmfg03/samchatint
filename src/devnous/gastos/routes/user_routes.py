@@ -491,7 +491,7 @@ from ..utils.receipt_bytes import (
     load_adjunto_payload_bytes,
     resolve_media_type,
 )
-from .admin_display import admin_audit_time, admin_date, admin_label
+from .admin_display import admin_audit_time, admin_date, admin_label, payroll_calculation_label
 from .dependencies import (
     CREDITOR_1218_INBOX_PATH,
     get_current_empleado,
@@ -10106,7 +10106,7 @@ async def nomina_prenomina_view(
         f"""
         <tr>
             <td>{escape((line.payroll_employee.empleado.nombre if line.payroll_employee and line.payroll_employee.empleado else None) or '-')}</td>
-            <td>{escape(line.payroll_employee.contract_type if line.payroll_employee else '-')}</td>
+            <td>{escape((line.payroll_employee.contract_type if line.payroll_employee else None) or '-')}</td>
             <td>{format_currency(float(line.taxable_total or 0) + float(line.exempt_total or 0))}</td>
             <td>{format_currency(float(line.isr_withheld or 0))}</td>
             <td>{format_currency(float(line.subsidy_applied or 0))}</td>
@@ -10125,7 +10125,7 @@ async def nomina_prenomina_view(
     if latest_run:
         summary_html = f"""
         <div class="stats">
-            <div class="stat"><div class="label">Corrida</div><div class="value">{escape(admin_label(latest_run.status or 'draft'))}</div><div class="muted">{escape(latest_run.source_snapshot_tag or '—')}</div></div>
+            <div class="stat"><div class="label">Corrida</div><div class="value">{escape(admin_label(latest_run.status or 'draft'))}</div><div class="muted">{escape(payroll_calculation_label(latest_run.source_snapshot_tag))}</div></div>
             <div class="stat"><div class="label">Bruto</div><div class="value">{format_currency(float(latest_run.gross_total or 0))}</div></div>
             <div class="stat"><div class="label">Deducciones</div><div class="value">{format_currency(float(latest_run.deductions_total or 0))}</div></div>
             <div class="stat"><div class="label">Cargas patronales</div><div class="value">{format_currency(float(latest_run.employer_charges_total or 0))}</div></div>
@@ -10257,7 +10257,7 @@ async def nomina_prenomina_view(
                 <form method="POST" action="/admin/nomina/prenomina/calcular" class="toolbar">
                     <input type="hidden" name="period_id" value="{selected_period.id}">
                     <div><button type="submit" class="button">{"Recalcular" if latest_run else "Calcular prenómina"}</button></div>
-                    <div class="muted">{escape(admin_label(selected_period.period_type))} {selected_period.fiscal_year}-{selected_period.period_no} · pago {admin_date(selected_period.payment_date) if selected_period.payment_date else selected_admin_date(period.end_date)}</div>
+                    <div class="muted">{escape(admin_label(selected_period.period_type))} {selected_period.fiscal_year}-{selected_period.period_no} · pago {admin_date(selected_period.payment_date or selected_period.end_date)}</div>
                 </form>
                 ''' if selected_period else '<div class="muted">Primero crea un período.</div>'}
                 {f'''

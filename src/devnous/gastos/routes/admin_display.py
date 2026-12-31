@@ -35,6 +35,17 @@ def admin_audit_time(value: str | None) -> str:
     return admin_date(value, timestamp=True)
 
 
+def payroll_calculation_label(tag: str | None) -> str:
+    """Show the calculation date from the stored payroll period tag."""
+    if not tag:
+        return "—"
+    if tag.startswith("period:"):
+        parts = tag.split(":", 2)
+        if len(parts) == 3:
+            return f"Período {parts[1]} · cálculo {admin_date(parts[2])}"
+    return tag
+
+
 _LABELS = {
     "update_poliza_header": "Modificación de encabezado",
     "poliza_line": "Partida de póliza",
