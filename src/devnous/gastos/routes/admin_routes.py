@@ -167,6 +167,7 @@ from ..services.budget_concept_account_service import (
     build_cleanup_accounting_display,
     resolve_effective_budget_concept,
 )
+from .navigation_ui import CONTENT_TARGET, SKIP_LINK, module_menu
 from ..services.customer_success_usage import (
     build_customer_success_usage_report,
     customer_success_usage_csv_rows,
@@ -1076,6 +1077,7 @@ def _render_admin_nav_link(
     return f"""
         <a
             href="{href}"
+            {'aria-current="page"' if active else ''}
             style="
                 text-decoration:none;
                 padding:10px 14px;
@@ -1277,6 +1279,7 @@ def render_admin_navigation(
         """
     tracker_script = render_customer_success_usage_tracker_script()
     return f"""
+    {SKIP_LINK}
     <section
         style="
             margin:0 0 22px 0;
@@ -1308,12 +1311,13 @@ def render_admin_navigation(
                 {identity_link_html}
                 <a
                     href="/logout"
-                    style="text-decoration:none;padding:10px 14px;border-radius:14px;border:1px solid #fecaca;background:#7f1d1d;color:#fff;font-size:13px;font-weight:700;"
+                    style="text-decoration:none;padding:10px 14px;border-radius:14px;border:1px solid #cbd5e1;background:#334155;color:#fff;font-size:13px;font-weight:700;"
                 >Salir</a>
             </div>
         </div>
-        <div>{grouped_nav_html}</div>
+        <nav aria-label="Administración">{module_menu("Módulos", grouped_nav_html)}</nav>
     </section>
+    {CONTENT_TARGET}
     {tracker_script}
     """
 
@@ -3518,7 +3522,7 @@ async def admin_dashboard(
             <div class="meta-card">
                 <span>Ámbito</span>
                 <strong>{escape(bi_scope_safe or 'all')}</strong>
-                <small>Filtro operativo heredado desde el shell React cuando aplica.</small>
+                <small>Se conserva el filtro de la vista anterior cuando corresponde.</small>
             </div>
             <div class="meta-card">
                 <span>Año</span>
@@ -3532,7 +3536,7 @@ async def admin_dashboard(
     <!DOCTYPE html>
     <html>
     <head>
-        <title>Gastos Admin - Copa Telmex</title>
+        <title>Administración de gastos - SamChat</title>
         <style>
             {_admin_workspace_styles("1240px")}
         </style>
@@ -9781,6 +9785,12 @@ def _admin_sortable_table_assets() -> str:
                     return compareValues(cellValue(a, columnIndex), cellValue(b, columnIndex), type, direction);
                 });
                 rows.forEach(function(row) { tbody.appendChild(row); });
+                table.querySelectorAll('th[aria-sort]').forEach(function(th) {
+                    th.removeAttribute('aria-sort');
+                });
+                if (header && header.hasAttribute('data-sort-key')) {
+                    header.setAttribute('aria-sort', direction === 'asc' ? 'ascending' : 'descending');
+                }
                 if (!markHeader) return;
                 table.querySelectorAll('th[data-sort-key]').forEach(function(th) {
                     th.removeAttribute('data-sort-dir');
@@ -9794,6 +9804,12 @@ def _admin_sortable_table_assets() -> str:
                     sortTable(table, Number.parseInt(defaultIndex, 10), defaultDir, false);
                 }
                 table.querySelectorAll('th[data-sort-key]').forEach(function(header) {
+                    if (header.querySelector('button')) return;
+                    var button = document.createElement('button');
+                    button.type = 'button';
+                    button.style.cssText = 'background:transparent;color:inherit;font:inherit;border:0;padding:4px;cursor:pointer;text-align:inherit';
+                    while (header.firstChild) button.appendChild(header.firstChild);
+                    header.appendChild(button);
                     header.addEventListener('click', function() {
                         var nextDir = header.getAttribute('data-sort-dir') === 'asc' ? 'desc' : 'asc';
                         sortTable(table, header.cellIndex, nextDir, true);

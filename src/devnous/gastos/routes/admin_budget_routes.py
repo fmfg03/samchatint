@@ -1224,7 +1224,7 @@ def register_presupuestos_routes(router) -> None:
 
         html = f"""
         <!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-        <title>Presupuestos - Administración</title>
+        <title>Presupuestos - Administración - SamChat</title>
         <style>{_admin_workspace_styles("1380px", layout="data")}</style></head><body>
         <div class="workspace-shell">
             {render_admin_navigation(current_empleado, "presupuestos", subtitle="Dashboard por torneo con acceso al detalle de partidas y plan mensual.")}
@@ -1236,7 +1236,7 @@ def register_presupuestos_routes(router) -> None:
                 actions_html=(
                     '<a class="button secondary" href="/admin/ejecutivo">Centro Ejecutivo</a>'
                     '<a class="button secondary" href="/admin/gastos/sat">SAT / CFDI</a>'
-                    '<a class="button secondary" href="/admin/gastos/cfdis/matching">Matching CFDI</a>'
+                    '<a class="button secondary" href="/admin/gastos/cfdis/matching">Conciliación de CFDI</a>'
                 ),
                 side_html=(
                     f'<div class="meta-grid">'
@@ -2340,18 +2340,18 @@ def register_presupuestos_routes(router) -> None:
 
         html = f"""
         <!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-        <title>{tournament_ctx.get("tournament_name")} - Presupuestos</title>
+        <title>{escape_html(str(tournament_ctx.get("tournament_name") or tournament_key))} - Presupuestos - SamChat</title>
         <style>{_admin_workspace_styles("1400px", layout="data")}</style></head><body>
         <div class="workspace-shell">
-            {render_admin_navigation(current_empleado, "presupuestos", subtitle="Detalle de partidas con plan mensual y actuals en caja.")}
+            {render_admin_navigation(current_empleado, "presupuestos", subtitle="Detalle de partidas con plan mensual y movimientos reales de caja.")}
             {_render_admin_workspace_hero(
                 eyebrow="Detalle torneo",
                 title=str(tournament_ctx.get("tournament_name") or tournament_key),
                 description=f"Presupuesto operativo {resolved_year}",
                 actions_html=(
-                    f'<a class="button secondary" href="{back_url}">← Dashboard</a>'
+                    f'<a class="button secondary" href="{back_url}">← Resumen</a>'
                     '<a class="button secondary" href="/admin/gastos/sat">SAT / CFDI</a>'
-                    '<a class="button secondary" href="/admin/gastos/cfdis/matching">Matching CFDI</a>'
+                    '<a class="button secondary" href="/admin/gastos/cfdis/matching">Conciliación de CFDI</a>'
                 ),
                 side_html=(
                     f'<div class="meta-grid">'

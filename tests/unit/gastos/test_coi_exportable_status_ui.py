@@ -141,6 +141,9 @@ def test_coi_exportable_rows_include_selection_and_status_controls():
         ]
     )
 
+    assert 'aria-label="Seleccionar I-123456"' in html
+    assert 'aria-label="Generar póliza COI de I-123456"' in html
+    assert "20/08/2026" in html
     assert 'name="selected_documento_id"' in html
     assert f'value="{documento_id}"' in html
     assert (
@@ -552,7 +555,7 @@ def test_coi_view_separates_preparation_export_and_history_tasks():
         in view_source
     )
     assert "2. Revisar y exportar gastos listos" in view_source
-    assert "3. Historial e imports" in view_source
+    assert "3. Historial e importaciones" in view_source
     assert 'name="document_type"' in view_source
     assert 'name="preparation"' in view_source
     assert "cleanup_blockers" in source
