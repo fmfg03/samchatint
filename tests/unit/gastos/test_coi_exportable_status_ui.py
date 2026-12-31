@@ -552,7 +552,7 @@ def test_coi_view_separates_preparation_export_and_history_tasks():
         in view_source
     )
     assert "2. Revisar y exportar gastos listos" in view_source
-    assert "3. Historial e imports" in view_source
+    assert "3. Historial e importaciones" in view_source
     assert 'name="document_type"' in view_source
     assert 'name="preparation"' in view_source
     assert "cleanup_blockers" in source

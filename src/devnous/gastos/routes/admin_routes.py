@@ -3522,7 +3522,7 @@ async def admin_dashboard(
             <div class="meta-card">
                 <span>Ámbito</span>
                 <strong>{escape(bi_scope_safe or 'all')}</strong>
-                <small>Filtro operativo heredado desde el shell React cuando aplica.</small>
+                <small>Se conserva el filtro de la vista anterior cuando corresponde.</small>
             </div>
             <div class="meta-card">
                 <span>Año</span>

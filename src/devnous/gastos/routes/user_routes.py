@@ -491,6 +491,7 @@ from ..utils.receipt_bytes import (
     load_adjunto_payload_bytes,
     resolve_media_type,
 )
+from .admin_display import admin_audit_time, admin_date, admin_label
 from .dependencies import (
     CREDITOR_1218_INBOX_PATH,
     get_current_empleado,
@@ -5381,9 +5382,9 @@ def _render_coi_expense_status_form(
         f'<button type="submit" class="button secondary" '
         f'style="padding:6px 8px;font-size:12px;">Guardar</button>'
         f'</form><div class="muted" style="margin-top:4px;">'
-        f'Clasificación: {escape(audit.get("status_changed_at") or "No registrado")} · '
+        f'Clasificación: {admin_audit_time(audit.get("status_changed_at"))} · '
         f'{escape(audit.get("status_changed_by") or "No registrado")}<br>'
-        f'Exportación: {escape(audit.get("exported_at") or "No registrado")} · '
+        f'Exportación: {admin_audit_time(audit.get("exported_at"))} · '
         f'{escape(audit.get("exported_by") or "No registrado")}</div></div>'
     )
 
@@ -5458,9 +5459,9 @@ def _render_coi_exportable_lote_rows_html(
         expense_dates = [expense.fecha.date() for expense in expenses if expense.fecha]
         fecha_gasto = "-"
         if expense_dates:
-            fecha_gasto = min(expense_dates).isoformat()
+            fecha_gasto = admin_date(min(expense_dates))
             if max(expense_dates) != min(expense_dates):
-                fecha_gasto += f" a {max(expense_dates).isoformat()}"
+                fecha_gasto += f" a {admin_date(max(expense_dates))}"
         is_report = tipo_lote == "INFORME"
         is_amex_report = is_report and any(
             is_company_amex_expense(expense) for expense in expenses
@@ -5556,8 +5557,8 @@ def _render_coi_exportable_lote_rows_html(
             <td><a href="/documentos/{documento_id}">{doc_ref}</a>
                 <div class="muted">Titular/beneficiario: {beneficiary_name}</div>
             </td>
-            <td>{escape(row["period_label"])}</td>
-            <td>{escape((documento.estado or "-").upper())}</td>
+            <td>{admin_date(row["period_label"])}</td>
+            <td>{escape(admin_label(documento.estado))}</td>
             <td>{gasto_links}</td>
             <td>{concepts}</td>
             <td>{monto}</td>
@@ -6012,7 +6013,7 @@ async def contabilidad_coi_view(
     summary_rows = "".join(
         f"""
         <tr>
-            <td>{escape(tipo_key)}</td>
+            <td>{escape(admin_label(tipo_key))}</td>
             <td>{int(stats["count"])}</td>
             <td>{format_currency(stats["debe"])}</td>
             <td>{format_currency(stats["haber"])}</td>
@@ -6023,8 +6024,8 @@ async def contabilidad_coi_view(
     poliza_rows = "".join(
         f"""
         <tr>
-            <td>{escape(poliza.fecha_poliza.date().isoformat() if poliza.fecha_poliza else "-")}</td>
-            <td>{escape(poliza.tipo_poliza or "-")}</td>
+            <td>{admin_date(poliza.fecha_poliza)}</td>
+            <td>{escape(admin_label(poliza.tipo_poliza or "-"))}</td>
             <td><a href="/admin/contabilidad/coi/{poliza.id}">{escape(poliza.numero_poliza)}</a></td>
             <td>{escape(poliza.beneficiario_nombre or "-")}</td>
             <td>{escape((poliza.concepto_resumen or poliza.concepto or "-")[:140])}</td>
@@ -6040,10 +6041,10 @@ async def contabilidad_coi_view(
     run_rows = "".join(
         f"""
         <tr>
-            <td>{run.started_at.isoformat(sep=' ', timespec='seconds') if run.started_at else '-'}</td>
+            <td>{admin_date(run.started_at, timestamp=True)}</td>
             <td>{escape(run.filename)}</td>
-            <td>{escape(run.mode)}</td>
-            <td>{escape(run.status)}</td>
+            <td>{escape(admin_label(run.mode))}</td>
+            <td>{escape(admin_label(run.status))}</td>
             <td>{escape(run.started_by.nombre if run.started_by else '-')}</td>
         </tr>
         """
@@ -6052,7 +6053,7 @@ async def contabilidad_coi_view(
 
     html = f"""
     <!DOCTYPE html>
-    <html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>COI: preparar, exportar e historial</title>
+    <html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>COI: preparar, exportar e historial - SamChat</title>
     <style>
     body {{ font-family: Arial, sans-serif; background:#f6f8fb; margin:0; padding:20px; }}
     .container {{ max-width: 1520px; margin:0 auto; }}
@@ -6081,7 +6082,7 @@ async def contabilidad_coi_view(
     <body><div class="container">{render_top_navigation(current_empleado, "contabilidad")}{_contabilidad_subnav("coi")}
     <div class="card">
         <h1 style="margin:0 0 8px 0;">COI: preparar, exportar e historial</h1>
-        <p class="muted" style="margin:0 0 16px 0;">Completa la preparación contable, revisa y exporta gastos listos, y consulta las pólizas e imports registrados. El mes de los gastos se determina exclusivamente por su fecha contable.</p>
+        <p class="muted" style="margin:0 0 16px 0;">Completa la preparación contable, revisa y exporta gastos listos, y consulta las pólizas e importaciones registradas. El mes de los gastos se determina exclusivamente por su fecha contable.</p>
         {f'<div style="background:#d1fae5;color:#065f46;border:1px solid #a7f3d0;border-radius:10px;padding:12px 14px;margin:0 0 16px 0;"><strong>✅ Éxito:</strong> {escape(success_msg)}</div>' if success_msg else ''}
         {f'<div style="background:#fee2e2;color:#991b1b;border:1px solid #fecaca;border-radius:10px;padding:12px 14px;margin:0 0 16px 0;"><strong>❌ Error:</strong> {escape(error_msg)}</div>' if error_msg else ''}
         <nav class="task-journey" aria-label="Flujo de trabajo COI">
@@ -6178,7 +6179,7 @@ async def contabilidad_coi_view(
     </div>
     <section id="coi-historial" aria-labelledby="coi-historial-heading">
     <div class="card">
-        <h2 id="coi-historial-heading" style="margin:0 0 12px 0;">3. Historial e imports</h2>
+        <h2 id="coi-historial-heading" style="margin:0 0 12px 0;">3. Historial e importaciones</h2>
         <h3 style="margin:0 0 12px 0;">Resumen por tipo de póliza</h3>
         <table>
             <thead><tr><th>Tipo</th><th>Pólizas</th><th>Debe</th><th>Haber</th></tr></thead>
@@ -6196,10 +6197,10 @@ async def contabilidad_coi_view(
         </table>
     </div>
     <div class="card">
-        <h3 style="margin:0 0 12px 0;">Últimos imports COI</h3>
+        <h3 style="margin:0 0 12px 0;">Últimas importaciones COI</h3>
         <table>
-            <thead><tr><th>Inicio</th><th>Archivo</th><th>Modo</th><th>Status</th><th>Usuario</th></tr></thead>
-            <tbody>{run_rows if run_rows else '<tr><td colspan="5" class="muted">Sin imports COI registrados.</td></tr>'}</tbody>
+            <thead><tr><th>Inicio</th><th>Archivo</th><th>Modo</th><th>Estado</th><th>Usuario</th></tr></thead>
+            <tbody>{run_rows if run_rows else '<tr><td colspan="5" class="muted">Sin importaciones COI registradas.</td></tr>'}</tbody>
         </table>
     </div>
     </section>
@@ -6410,8 +6411,8 @@ async def contabilidad_manual_view(
     manual_rows = "".join(
         f"""
         <tr>
-            <td>{escape(poliza.fecha_poliza.date().isoformat() if poliza.fecha_poliza else "-")}</td>
-            <td>{escape(poliza.tipo_poliza or "-")}</td>
+            <td>{admin_date(poliza.fecha_poliza)}</td>
+            <td>{escape(admin_label(poliza.tipo_poliza or "-"))}</td>
             <td><a href="/admin/contabilidad/coi/{poliza.id}">{escape(poliza.numero_poliza)}</a></td>
             <td>{escape(poliza.beneficiario_nombre or "-")}</td>
             <td>{escape((poliza.concepto_resumen or poliza.concepto or "-")[:120])}</td>
@@ -6435,9 +6436,9 @@ async def contabilidad_manual_view(
     audit_rows = "".join(
         f"""
         <tr>
-            <td>{escape(log.created_at.isoformat(sep=' ', timespec='seconds') if log.created_at else '-')}</td>
-            <td>{escape(log.action)}</td>
-            <td>{escape(log.entity_type)}</td>
+            <td>{admin_date(log.created_at, timestamp=True)}</td>
+            <td>{escape(admin_label(log.action))}</td>
+            <td>{escape(admin_label(log.entity_type))}</td>
             <td>{escape(log.poliza.numero_poliza if log.poliza else '-')}</td>
             <td>{escape(log.empleado.nombre if log.empleado else '-')}</td>
         </tr>
@@ -6450,7 +6451,7 @@ async def contabilidad_manual_view(
     submit_label = "Actualizar póliza" if selected_poliza else "Crear póliza manual"
     html = f"""
     <!DOCTYPE html>
-    <html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Pólizas manuales</title>
+    <html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Pólizas manuales - SamChat</title>
     <style>
     body {{ font-family: Arial, sans-serif; background:#f6f8fb; margin:0; padding:20px; color:#111827; }}
     .container {{ max-width: 1540px; margin:0 auto; }}
@@ -8282,13 +8283,13 @@ async def contabilidad_estado_mes_view(
         )
         bucket["count"] += 1
     import_table_rows = "".join(
-        f"<tr><td>{escape(source)}</td><td>{stats['count']}</td><td>{escape(stats['filename'])}</td><td>{escape(stats['mode'])}</td><td>{escape(stats['status'])}</td></tr>"
+        f"<tr><td>{escape(source)}</td><td>{stats['count']}</td><td>{escape(stats['filename'])}</td><td>{escape(admin_label(stats['mode']))}</td><td>{escape(admin_label(stats['status']))}</td></tr>"
         for source, stats in sorted(source_rows.items())
     )
 
     html = f"""
     <!DOCTYPE html>
-    <html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Estado contable del mes</title>
+    <html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Estado contable del mes - SamChat</title>
     <style>
     body {{ font-family: Arial, sans-serif; background:#f6f8fb; margin:0; padding:20px; }}
     .container {{ max-width: 1500px; margin:0 auto; }}
@@ -8334,9 +8335,9 @@ async def contabilidad_estado_mes_view(
             </div>
         </div>
         <div class="card">
-            <h2 style="margin:0 0 12px 0;">Imports del período</h2>
+            <h2 style="margin:0 0 12px 0;">Importaciones del período</h2>
             <table>
-                <thead><tr><th>Origen</th><th>Corridas</th><th>Archivo ejemplo</th><th>Modo</th><th>Status</th></tr></thead>
+                <thead><tr><th>Origen</th><th>Corridas</th><th>Archivo ejemplo</th><th>Modo</th><th>Estado</th></tr></thead>
                 <tbody>{import_table_rows if import_table_rows else '<tr><td colspan="5" class="muted">Sin imports contables en este período.</td></tr>'}</tbody>
             </table>
         </div>
@@ -10103,7 +10104,7 @@ async def nomina_prenomina_view(
             mapping_report = await assess_account_mapping_for_run(session, run_id=latest_run.id)
 
     period_options = "".join(
-        f'<option value="{period.id}" {"selected" if selected_period and period.id == selected_period.id else ""}>{escape(period.period_type)} {period.fiscal_year}-{period.period_no} ({period.start_date.isoformat()} a {period.end_date.isoformat()})</option>'
+        f'<option value="{period.id}" {"selected" if selected_period and period.id == selected_period.id else ""}>{escape(admin_label(period.period_type))} {period.fiscal_year}-{period.period_no} ({admin_date(period.start_date)} a {admin_date(period.end_date)})</option>'
         for period in periods
     )
 
@@ -10130,7 +10131,7 @@ async def nomina_prenomina_view(
     if latest_run:
         summary_html = f"""
         <div class="stats">
-            <div class="stat"><div class="label">Run</div><div class="value">{escape(latest_run.status or 'draft')}</div><div class="muted">{escape(latest_run.source_snapshot_tag or '—')}</div></div>
+            <div class="stat"><div class="label">Corrida</div><div class="value">{escape(admin_label(latest_run.status or 'draft'))}</div><div class="muted">{escape(latest_run.source_snapshot_tag or '—')}</div></div>
             <div class="stat"><div class="label">Bruto</div><div class="value">{format_currency(float(latest_run.gross_total or 0))}</div></div>
             <div class="stat"><div class="label">Deducciones</div><div class="value">{format_currency(float(latest_run.deductions_total or 0))}</div></div>
             <div class="stat"><div class="label">Cargas patronales</div><div class="value">{format_currency(float(latest_run.employer_charges_total or 0))}</div></div>
@@ -10158,8 +10159,8 @@ async def nomina_prenomina_view(
                 <td>{escape(status.payroll_employer_name or 'Global')}</td>
                 <td>{escape(status.purpose_label)}</td>
                 <td>{format_currency(float(status.amount or 0))}</td>
-                <td>{escape(status.resolution_kind)}</td>
-                <td>{escape(status.source_scope)}</td>
+                <td>{escape(admin_label(status.resolution_kind))}</td>
+                <td>{escape(admin_label(status.source_scope))}</td>
                 <td>{escape(status.cuenta_codigo or '-')}</td>
                 <td>{escape(status.cuenta_nombre or '-')}</td>
             </tr>
@@ -10169,8 +10170,8 @@ async def nomina_prenomina_view(
         mapping_status_html = f"""
         <div class="card">
             <h2 style="margin:0 0 12px 0;">Cobertura contable de la corrida</h2>
-            {f'<div style="background:#fee2e2;color:#991b1b;border:1px solid #fecaca;border-radius:10px;padding:12px 14px;margin:0 0 12px 0;"><strong>Faltan mappings/account picks:</strong> {escape(", ".join(missing_labels))}. Completa `/admin/nomina/cuentas` antes de generar la póliza.</div>' if missing_labels else ''}
-            {f'<div style="background:#fef3c7;color:#92400e;border:1px solid #fde68a;border-radius:10px;padding:12px 14px;margin:0 0 12px 0;"><strong>Se usaría heurística:</strong> {escape(", ".join(heuristic_labels))}. Conviene formalizar estos mappings para evitar drift contable.</div>' if heuristic_labels else ''}
+            {f'<div style="background:#fee2e2;color:#991b1b;border:1px solid #fecaca;border-radius:10px;padding:12px 14px;margin:0 0 12px 0;"><strong>Faltan cuentas contables:</strong> {escape(", ".join(missing_labels))}. Completa `/admin/nomina/cuentas` antes de generar la póliza.</div>' if missing_labels else ''}
+            {f'<div style="background:#fef3c7;color:#92400e;border:1px solid #fde68a;border-radius:10px;padding:12px 14px;margin:0 0 12px 0;"><strong>Se usarían cuentas sugeridas:</strong> {escape(", ".join(heuristic_labels))}. Confirma las cuentas para evitar diferencias contables.</div>' if heuristic_labels else ''}
             <table>
                 <thead><tr><th>Patrón</th><th>Propósito</th><th>Monto</th><th>Resolución</th><th>Origen</th><th>Código</th><th>Cuenta</th></tr></thead>
                 <tbody>{status_rows_html if status_rows_html else '<tr><td colspan="7" class="muted">Sin conceptos contables para esta corrida.</td></tr>'}</tbody>
@@ -10224,7 +10225,7 @@ async def nomina_prenomina_view(
     <head>
         <meta charset="utf-8">
         <meta name="viewport" content="width=device-width, initial-scale=1">
-        <title>Prenómina</title>
+        <title>Prenómina - SamChat</title>
         <style>
             body {{ font-family: Arial, sans-serif; background:#f6f8fb; margin:0; padding:20px; }}
             .container {{ max-width: 1600px; margin:0 auto; }}
@@ -10262,7 +10263,7 @@ async def nomina_prenomina_view(
                 <form method="POST" action="/admin/nomina/prenomina/calcular" class="toolbar">
                     <input type="hidden" name="period_id" value="{selected_period.id}">
                     <div><button type="submit" class="button">{"Recalcular" if latest_run else "Calcular prenómina"}</button></div>
-                    <div class="muted">{escape(selected_period.period_type)} {selected_period.fiscal_year}-{selected_period.period_no} · pago {selected_period.payment_date.isoformat() if selected_period.payment_date else selected_period.end_date.isoformat()}</div>
+                    <div class="muted">{escape(admin_label(selected_period.period_type))} {selected_period.fiscal_year}-{selected_period.period_no} · pago {admin_date(selected_period.payment_date) if selected_period.payment_date else selected_admin_date(period.end_date)}</div>
                 </form>
                 ''' if selected_period else '<div class="muted">Primero crea un período.</div>'}
                 {f'''
@@ -16056,10 +16057,10 @@ async def panel_operaciones_console(
         <tr>
             <td><a href="/panel/operaciones-console?tournament_id={quote(str(selected_tournament['id']))}&drill_document={quote(str(item.get('documento_id') or ''))}" style="color:#0f172a;text-decoration:none;font-weight:700;">{escape(str(item.get("numero_referencia") or "-"))}</a></td>
             <td>{escape(str(item.get("referencia_operaciones") or "—"))}</td>
-            <td><span class="ops-pill">{escape(str(item.get("estado") or "-"))}</span></td>
+            <td><span class="ops-pill">{escape(admin_label(item.get("estado") or "-"))}</span></td>
             <td>{escape(str(item.get("proveedor_nombre") or "-"))}</td>
             <td>{escape(str(item.get("concepto_pago") or "-"))}</td>
-            <td>${float(item.get("monto_total") or 0):,.2f}<div class="ops-cell-sub">{escape(str(item.get("estado") or "-"))}</div></td>
+            <td>${float(item.get("monto_total") or 0):,.2f}<div class="ops-cell-sub">{escape(admin_label(item.get("estado") or "-"))}</div></td>
             <td>{int(item.get("related_expense_count") or 0)}<div class="ops-cell-sub">${float(item.get("related_expense_total") or 0):,.2f}</div></td>
             <td>{
                 f'<a href="{escape(str(build_budget_commitment_expense_preview(item).get("generated_expense_href") or ""))}" style="color:#1d4ed8;text-decoration:none;font-weight:700;">{escape(str(build_budget_commitment_expense_preview(item).get("generated_expense_reference") or "Ver gasto"))}</a>'
@@ -16076,7 +16077,7 @@ async def panel_operaciones_console(
             <div class="meta-card">
                 <span>Documento</span>
                 <strong style="font-size:1rem;">{escape(str(active_commitment.get("numero_referencia") or "-"))}</strong>
-                <small>{escape(str(active_commitment.get("estado") or "-"))} · {escape(str(active_commitment.get("proveedor_nombre") or "-"))}</small>
+                <small>{escape(admin_label(active_commitment.get("estado") or "-"))} · {escape(str(active_commitment.get("proveedor_nombre") or "-"))}</small>
             </div>
             <div class="meta-card">
                 <span>Compromiso</span>
@@ -16086,12 +16087,12 @@ async def panel_operaciones_console(
             <div class="meta-card">
                 <span>Gastos relacionados</span>
                 <strong style="font-size:1rem;">{int(active_commitment_expense.get("related_expense_count") or 0)}</strong>
-                <small>${float(active_commitment_expense.get("related_expense_total") or 0):,.2f} · último {escape(str(active_commitment_expense.get("related_expense_latest_date") or "-"))}</small>
+                <small>${float(active_commitment_expense.get("related_expense_total") or 0):,.2f} · último {admin_date(active_commitment_expense.get("related_expense_latest_date"))}</small>
             </div>
             <div class="meta-card">
                 <span>Gasto generado</span>
                 <strong style="font-size:1rem;">{escape(str(active_commitment_expense.get("generated_expense_reference") or "Sin gasto"))}</strong>
-                <small>{escape(str(active_commitment_expense.get("generated_expense_state") or "pendiente"))}</small>
+                <small>{escape(admin_label(active_commitment_expense.get("generated_expense_state") or "pendiente"))}</small>
             </div>
         </div>
         <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:12px;">
@@ -16128,8 +16129,8 @@ async def panel_operaciones_console(
             f"""
             <div class="ops-stat-card ops-stat-card-info">
                 <div class="ops-stat-label">Salud presupuesto</div>
-                <div class="ops-stat-value">{escape(str(budget_forecast.get("health") or "sin dato"))}</div>
-                <div class="ops-stat-note">Lectura ejecutiva traída del snapshot presupuestal canónico.</div>
+                <div class="ops-stat-value">{escape(admin_label(budget_forecast.get("health") or "sin dato"))}</div>
+                <div class="ops-stat-note">Según el último corte presupuestal.</div>
             </div>
             """ if can_view_budget else "",
         ]
@@ -16145,9 +16146,9 @@ async def panel_operaciones_console(
             """,
             f"""
             <div class="ops-spotlight-card">
-                <div class="ops-spotlight-label">Playbook principal</div>
+                <div class="ops-spotlight-label">Acción prioritaria</div>
                 <div class="ops-spotlight-title">{escape(str(top_budget_alert.get("title") or "Sin alerta"))}</div>
-                <div class="ops-spotlight-meta">{escape(str(top_budget_alert.get("playbook") or "No hay playbook presupuestal activo."))}</div>
+                <div class="ops-spotlight-meta">{escape(str(top_budget_alert.get("playbook") or "Sin acciones pendientes de presupuesto."))}</div>
             </div>
             """ if can_view_budget else "",
             f"""
@@ -16161,7 +16162,7 @@ async def panel_operaciones_console(
             <div class="ops-spotlight-card">
                 <div class="ops-spotlight-label">Gasto generado</div>
                 <div class="ops-spotlight-title">{escape(str(active_commitment_expense.get("generated_expense_reference") or "Sin gasto"))}</div>
-                <div class="ops-spotlight-meta">{escape(str(active_commitment_expense.get("generated_expense_state") or "pendiente"))} · {int(active_commitment_expense.get("related_expense_count") or 0)} relacionados</div>
+                <div class="ops-spotlight-meta">{escape(admin_label(active_commitment_expense.get("generated_expense_state") or "pendiente"))} · {int(active_commitment_expense.get("related_expense_count") or 0)} relacionados</div>
             </div>
             """,
         ]
@@ -16169,7 +16170,7 @@ async def panel_operaciones_console(
     operational_alert_rows = "".join(
         f"""
         <tr>
-            <td><span class="status-chip {escape(str(item.get("severity") or "info"))}">{escape(str(item.get("severity") or "info"))}</span></td>
+            <td><span class="status-chip {escape(str(item.get("severity") or "info"))}">{escape(admin_label(item.get("severity") or "info"))}</span></td>
             <td>{escape(str(item.get("title") or ""))}</td>
             <td>{escape(str(item.get("detail") or "—"))}</td>
         </tr>
@@ -16200,18 +16201,18 @@ async def panel_operaciones_console(
         <a href="/panel" class="button secondary">Volver al panel</a>
     """
     side_html = f"""
-        <div class="eyebrow">Slice</div>
+        <div class="eyebrow">Resumen</div>
         <div style="font-size:20px;font-weight:800;letter-spacing:-.03em;color:var(--shell-ink);">Carpetas / operaciones</div>
         <div class="section-note" style="margin-top:8px;">Lectura visible de compromisos operativos y presión presupuestal sobre el mismo torneo.</div>
         <div class="meta-grid" style="margin-top:14px;">
             <div class="meta-card">
                 <span>Torneo</span>
                 <strong style="font-size:1rem;">{escape(selected_tournament["name"] if selected_tournament else "Sin torneo")}</strong>
-                <small>Scope activo para esta lectura.</small>
+                <small>Torneo seleccionado.</small>
             </div>
             <div class="meta-card">
                 <span>Rol</span>
-                <strong style="font-size:1rem;">{escape(role_value)}</strong>
+                <strong style="font-size:1rem;">{escape(admin_label(role_value))}</strong>
                 <small>{'Puede operar y leer carpetas.' if can_operate else 'Sin permisos explícitos de carpetas.'}</small>
             </div>
         </div>
@@ -16221,7 +16222,7 @@ async def panel_operaciones_console(
     if not can_operate:
         empty_state = """
             <div class="notice warn" style="margin-bottom:16px;">
-                Tu sesión no tiene permisos explícitos de carpetas/operaciones. La consola queda visible como punto de entrada, pero sin snapshot operativo.
+                Tu sesión no tiene permisos explícitos de carpetas/operaciones. La consola queda visible como punto de entrada, pero sin información operativa.
             </div>
         """
     elif not selected_tournament:
@@ -16235,7 +16236,7 @@ async def panel_operaciones_console(
     <!DOCTYPE html>
     <html>
     <head>
-        <title>Consola Operaciones - Copa Telmex</title>
+        <title>Consola Operaciones - SamChat</title>
         <meta name="viewport" content="width=device-width, initial-scale=1.0">
         <meta charset="utf-8">
         <style>
@@ -16527,7 +16528,7 @@ async def panel_operaciones_console(
                         <div class="ops-control-head">
                             <div>
                                 <h2>Pulso ejecutivo</h2>
-                                <p>Vista inspirada en ExpenseDesk: KPIs arriba, foco táctico al centro y drilldown operativo abajo.</p>
+                                <p>Consulta los indicadores, las alertas y el detalle del torneo.</p>
                             </div>
                         </div>
                         <form method="GET" action="/panel/operaciones-console">
@@ -16574,8 +16575,8 @@ async def panel_operaciones_console(
                 <section class="surface">
                     <div class="section-head">
                         <div>
-                            <h2>Spotlight</h2>
-                            <div class="section-note">Los cuatro focos que más rápido explican el torneo activo: compromiso, playbook, riesgo y gasto generado.</div>
+                            <h2>Prioridades</h2>
+                            <div class="section-note">Los cuatro focos que más rápido explican el torneo activo: compromiso, acción, riesgo y gasto generado.</div>
                         </div>
                     </div>
                     <div class="ops-spotlight-grid">
@@ -16585,19 +16586,19 @@ async def panel_operaciones_console(
                 <section class="surface" {budget_visibility_style}>
                     <div class="section-head">
                         <div>
-                            <h2>Playbooks de presupuesto</h2>
-                            <div class="section-note">Estas alertas salen del snapshot canónico de presupuesto; no son una interpretación paralela de la UI.</div>
+                            <h2>Acciones de presupuesto</h2>
+                            <div class="section-note">Alertas del último corte presupuestal.</div>
                         </div>
                     </div>
                     <div class="alert-grid">
-                        {budget_alert_cards or '<div class="meta-card"><span>Sin alertas</span><strong style="font-size:1rem;">Presupuesto estable</strong><small>No hay playbooks activos para el torneo seleccionado.</small></div>'}
+                        {budget_alert_cards or '<div class="meta-card"><span>Sin alertas</span><strong style="font-size:1rem;">Presupuesto estable</strong><small>No hay acciones pendientes para el torneo seleccionado.</small></div>'}
                     </div>
                 </section>
                 <section class="surface" {budget_visibility_style}>
                     <div class="section-head">
                         <div>
                             <h2>Compromisos del torneo</h2>
-                            <div class="section-note">Mismo drilldown presupuestal ya cerrado en admin, ahora visible en operaciones para navegar de torneo a documento y gasto real.</div>
+                            <div class="section-note">Selecciona un documento para consultar los gastos relacionados.</div>
                         </div>
                     </div>
                     <div style="margin-bottom:14px;">
@@ -16627,7 +16628,7 @@ async def panel_operaciones_console(
                     <div class="section-head">
                         <div>
                             <h2>Alertas de carpetas</h2>
-                            <div class="section-note">Vencimientos, riesgos y compromisos sin dueño tomados del planner snapshot operativo.</div>
+                            <div class="section-note">Vencimientos, riesgos y compromisos sin responsable.</div>
                         </div>
                     </div>
                     <div class="table-shell ops-table-shell">
@@ -16933,7 +16934,7 @@ async def panel(
     <!DOCTYPE html>
     <html>
     <head>
-        <title>Panel Principal - Copa Telmex</title>
+        <title>Panel Principal - SamChat</title>
         <meta name="viewport" content="width=device-width, initial-scale=1.0">
         <style>
             {_workspace_shell_styles("1260px")}
@@ -16982,16 +16983,16 @@ async def panel(
             {_render_workspace_hero(
                 eyebrow="Administración",
                 title="Panel de administración",
-                description="Workspace base para operación, finanzas y gobierno del sistema. La entrada debe sentirse consistente con el shell React y ordenar primero lo global, luego operación y después administración.",
+                description="Consulta los módulos de operación, finanzas y administración disponibles para tu rol.",
                 actions_html=hero_actions_html,
                 side_html=hero_side_html,
             )}
             <div class="stack">
                 <div class="meta-grid">
                     <div class="meta-card">
-                        <span>Workspace</span>
+                        <span>Espacio de trabajo</span>
                         <strong>Administración</strong>
-                        <small>Entrada común al backend renderizado.</small>
+                        <small>Acceso a las herramientas administrativas.</small>
                     </div>
                     <div class="meta-card">
                         <span>Operaciones</span>
@@ -41773,7 +41774,7 @@ async def crear_cuenta_de_gastos_form(
     <!DOCTYPE html>
     <html>
     <head>
-        <title>Crear Informe de Gastos - Copa Telmex</title>
+        <title>Crear Informe de Gastos - SamChat</title>
         <style>
             {_workspace_shell_styles("860px")}
             .form-group {{ margin-bottom: 20px; }}
@@ -43240,7 +43241,7 @@ async def cuentas_de_gastos_list(
                 {format_currency(abs(data['saldo']), cuenta_currency)} <small>({saldo_label})</small>
             </td>
             <td data-sort-value="{escape(payment_state)}">{reembolso_cell}</td>
-            <td data-sort-value="{escape(_sort_value_attr(cuenta.created_at, kind='date'))}">{cuenta.created_at.strftime('%Y-%m-%d') if cuenta.created_at else '-'}</td>
+            <td data-sort-value="{escape(_sort_value_attr(cuenta.created_at, kind='date'))}">{admin_date(cuenta.created_at, timestamp=True)}</td>
             <td class="table-actions-cell">
                 <div class="table-actions inline-actions" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;min-width:150px;">
                 <a href="/informes-de-gastos/{cuenta.id}" style="color: #4CAF50; text-decoration: none; white-space:nowrap;">Abrir informe</a>
@@ -43325,7 +43326,7 @@ async def cuentas_de_gastos_list(
     <!DOCTYPE html>
     <html>
     <head>
-        <title>Mis Informes de Gastos - Copa Telmex</title>
+        <title>Mis Informes de Gastos - SamChat</title>
         <style>
             {_workspace_shell_styles("1380px", layout="data")}
         </style>
