@@ -480,21 +480,33 @@ def _set_effective_identity(request: Request, empleado: dict[str, Any]) -> None:
 def _login_error_html(error: Optional[str]) -> str:
     """Render a user-facing login error banner."""
     banners = {
+        # SECURITY: credential failures share one generic message so the
+        # response never reveals whether the account exists, is inactive,
+        # has no password configured, or the password was wrong. The
+        # specific reason stays in the internal audit metadata only.
         "unknown_account": (
-            "background: #fff3cd; border: 1px solid #ffc107; color: #856404;",
-            "Ese correo no está registrado. Pide a un administrador que cree tu cuenta o verifique tu acceso.",
+            "background: #fee; border: 1px solid #fcc; color: #c33;",
+            "Correo o contraseña incorrectos. Revisa tus datos e intenta "
+            "nuevamente. Si no tienes acceso, pide a un administrador que "
+            "verifique tu cuenta.",
         ),
         "invalid_password": (
             "background: #fee; border: 1px solid #fcc; color: #c33;",
-            "La contraseña es incorrecta. Intenta nuevamente.",
+            "Correo o contraseña incorrectos. Revisa tus datos e intenta "
+            "nuevamente. Si no tienes acceso, pide a un administrador que "
+            "verifique tu cuenta.",
         ),
         "inactive": (
-            "background: #fff3cd; border: 1px solid #ffc107; color: #856404;",
-            "Su cuenta está inactiva. Contacte al administrador.",
+            "background: #fee; border: 1px solid #fcc; color: #c33;",
+            "Correo o contraseña incorrectos. Revisa tus datos e intenta "
+            "nuevamente. Si no tienes acceso, pide a un administrador que "
+            "verifique tu cuenta.",
         ),
         "no_password": (
-            "background: #fff3cd; border: 1px solid #ffc107; color: #856404;",
-            "Su cuenta no tiene contraseña configurada. Contacte al administrador.",
+            "background: #fee; border: 1px solid #fcc; color: #c33;",
+            "Correo o contraseña incorrectos. Revisa tus datos e intenta "
+            "nuevamente. Si no tienes acceso, pide a un administrador que "
+            "verifique tu cuenta.",
         ),
         "invalid_session": (
             "background: #fff3cd; border: 1px solid #ffc107; color: #856404;",
@@ -506,7 +518,9 @@ def _login_error_html(error: Optional[str]) -> str:
         ),
         "invalid_credentials": (
             "background: #fee; border: 1px solid #fcc; color: #c33;",
-            "Credenciales inválidas. Por favor intente nuevamente.",
+            "Correo o contraseña incorrectos. Revisa tus datos e intenta "
+            "nuevamente. Si no tienes acceso, pide a un administrador que "
+            "verifique tu cuenta.",
         ),
         "rate_limited": (
             "background: #fff3cd; border: 1px solid #ffc107; color: #856404;",
@@ -521,7 +535,8 @@ def _login_error_html(error: Optional[str]) -> str:
         return ""
     style, message = banners[error]
     return (
-        f'<div style="{style} padding: 10px; border-radius: 5px; margin-bottom: 15px;">'
+        f'<div id="login-error" role="alert" tabindex="-1" '
+        f'style="{style} padding: 10px; border-radius: 5px; margin-bottom: 15px;">'
         f"{message}</div>"
     )
 
@@ -535,11 +550,24 @@ async def login_page(
     """
     error_message = _login_error_html(error)
     next_path = _sanitize_next_path(next)
+    credential_errors = {
+        "unknown_account",
+        "invalid_password",
+        "inactive",
+        "no_password",
+        "invalid_credentials",
+    }
+    field_error_attrs = (
+        ' aria-invalid="true" aria-describedby="login-error"'
+        if error in credential_errors
+        else ""
+    )
 
     html = f"""
     <!DOCTYPE html>
-    <html>
+    <html lang="es">
     <head>
+        <meta charset="utf-8">
         <title>Iniciar Sesión - Copa Telmex</title>
         <style>
             body {{
@@ -586,25 +614,28 @@ async def login_page(
                 box-sizing: border-box;
             }}
             .form-group input:focus {{
-                outline: none;
-                border-color: #4CAF50;
-                box-shadow: 0 0 0 3px rgba(76, 175, 80, 0.1);
+                outline: 2px solid #2E7D32;
+                outline-offset: 1px;
+                border-color: #2E7D32;
+                box-shadow: 0 0 0 3px rgba(46, 125, 50, 0.25);
             }}
             .password-wrapper {{
                 position: relative;
             }}
             .password-wrapper input {{
-                padding-right: 44px;
+                padding-right: 52px;
             }}
             .password-toggle {{
                 position: absolute;
-                right: 8px;
+                right: 2px;
                 top: 50%;
                 transform: translateY(-50%);
                 background: none;
                 border: none;
                 cursor: pointer;
-                padding: 4px;
+                width: 44px;
+                height: 44px;
+                padding: 0;
                 color: #666;
                 display: flex;
                 align-items: center;
@@ -614,15 +645,17 @@ async def login_page(
             .password-toggle:hover {{
                 color: #333;
             }}
-            .password-toggle:focus {{
-                outline: 2px solid #4CAF50;
+            .password-toggle:focus-visible {{
+                outline: 3px solid #2E7D32;
                 outline-offset: 2px;
                 border-radius: 4px;
             }}
             .btn {{
                 width: 100%;
                 padding: 12px;
-                background-color: #4CAF50;
+                /* #2E7D32 on white text is ~5.1:1 (WCAG AA); the
+                   previous #4CAF50 was ~2.8:1. */
+                background-color: #2E7D32;
                 color: white;
                 border: none;
                 border-radius: 6px;
@@ -631,27 +664,40 @@ async def login_page(
                 transition: background-color 0.3s;
             }}
             .btn:hover {{
-                background-color: #45a049;
+                background-color: #256528;
             }}
             .btn:active {{
-                background-color: #3d8b40;
+                background-color: #1B5E20;
+            }}
+            .btn:focus-visible {{
+                outline: 3px solid #1B5E20;
+                outline-offset: 2px;
+            }}
+            .btn:disabled {{
+                opacity: 0.75;
+                cursor: wait;
+            }}
+            @media (prefers-reduced-motion: reduce) {{
+                .btn {{
+                    transition: none;
+                }}
             }}
         </style>
     </head>
-    <body>
-        <div class="container">
-            <h1>🔐 Iniciar Sesión</h1>
+    <body class="sam-login-page">
+        <main class="container">
+            <h1><span aria-hidden="true">🔐</span> Iniciar Sesión</h1>
             {error_message}
-            <form method="POST" action="/login">
+            <form method="POST" action="/login" id="login-form">
                 <input type="hidden" name="next" value="{next_path}">
                 <div class="form-group">
                     <label for="correo">Correo Electrónico</label>
-                    <input type="email" name="correo" id="correo" required autofocus>
+                    <input type="email" name="correo" id="correo" required autocomplete="username" inputmode="email" spellcheck="false"{field_error_attrs}>
                 </div>
                 <div class="form-group">
                     <label for="password">Contraseña</label>
                     <div class="password-wrapper">
-                        <input type="password" name="password" id="password" required>
+                        <input type="password" name="password" id="password" required autocomplete="current-password"{field_error_attrs}>
                         <button
                             type="button"
                             class="password-toggle"
@@ -666,13 +712,31 @@ async def login_page(
                         </button>
                     </div>
                 </div>
-                <button type="submit" class="btn">Iniciar Sesión</button>
+                <button type="submit" class="btn" id="login-submit">Iniciar Sesión</button>
             </form>
-        </div>
+        </main>
         <script>
             (function () {{
                 var input = document.getElementById("password");
                 var toggle = document.getElementById("password-toggle");
+                var correo = document.getElementById("correo");
+                var errorBanner = document.getElementById("login-error");
+                if (errorBanner) {{
+                    errorBanner.focus();
+                }} else if (
+                    correo &&
+                    window.matchMedia("(pointer: fine)").matches
+                ) {{
+                    correo.focus();
+                }}
+                var form = document.getElementById("login-form");
+                var submit = document.getElementById("login-submit");
+                if (form && submit) {{
+                    form.addEventListener("submit", function () {{
+                        submit.disabled = true;
+                        submit.textContent = "Iniciando sesión…";
+                    }});
+                }}
                 if (!input || !toggle) {{
                     return;
                 }}
@@ -765,7 +829,7 @@ async def login(
                 commit=True,
             )
             return RedirectResponse(
-                url=f"/login?error=unknown_account&next={quote(next_path, safe='/%?=&')}",
+                url=f"/login?error=invalid_credentials&next={quote(next_path, safe='/%?=&')}",
                 status_code=303,
             )
 
@@ -791,7 +855,7 @@ async def login(
                 commit=True,
             )
             return RedirectResponse(
-                url=f"/login?error=inactive&next={quote(next_path, safe='/%?=&')}",
+                url=f"/login?error=invalid_credentials&next={quote(next_path, safe='/%?=&')}",
                 status_code=303,
             )
 
@@ -811,7 +875,7 @@ async def login(
                 commit=True,
             )
             return RedirectResponse(
-                url=f"/login?error=no_password&next={quote(next_path, safe='/%?=&')}",
+                url=f"/login?error=invalid_credentials&next={quote(next_path, safe='/%?=&')}",
                 status_code=303,
             )
 
@@ -831,7 +895,7 @@ async def login(
                 commit=True,
             )
             return RedirectResponse(
-                url=f"/login?error=invalid_password&next={quote(next_path, safe='/%?=&')}",
+                url=f"/login?error=invalid_credentials&next={quote(next_path, safe='/%?=&')}",
                 status_code=303,
             )
 

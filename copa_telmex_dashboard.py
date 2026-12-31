@@ -1233,6 +1233,18 @@ def _render_not_found_page(request: Request) -> HTMLResponse:
             .btn:hover {{
                 transform: translateY(-1px);
             }}
+            .btn:focus-visible {{
+                outline: 3px solid var(--primary);
+                outline-offset: 3px;
+            }}
+            @media (prefers-reduced-motion: reduce) {{
+                .btn {{
+                    transition: none;
+                }}
+                .btn:hover {{
+                    transform: none;
+                }}
+            }}
         </style>
     </head>
     <body>
@@ -1352,6 +1364,15 @@ def _render_internal_error_page(request: Request, error_id: str) -> HTMLResponse
                 color: var(--primary);
                 border: 1px solid rgba(15, 118, 110, 0.18);
             }}
+            .btn:focus-visible {{
+                outline: 3px solid var(--primary);
+                outline-offset: 3px;
+            }}
+            @media (prefers-reduced-motion: reduce) {{
+                .btn {{
+                    transition: none;
+                }}
+            }}
         </style>
     </head>
     <body>
@@ -1452,6 +1473,13 @@ MODERN_UI_HEAD_INJECTION = """
     border: 1px solid rgba(255,255,255,0.35) !important;
     box-shadow: 0 20px 60px rgba(5, 12, 24, 0.30) !important;
   }
+  /* The login card keeps its own 380px layout; the global container
+     width must not stretch it. Scoped to the login page only. */
+  body.sam-login-page .container {
+    max-width: 380px !important;
+    margin: 0 auto !important;
+    padding: 40px !important;
+  }
   /* Operational data screens opt in from their local workspace shell. */
   body.sam-layout-data .container {
     width: 100% !important;
@@ -1547,7 +1575,23 @@ MODERN_UI_HEAD_INJECTION = """
   .btn, button, input[type="submit"], input[type="button"] {
     border-radius: 10px !important;
     border: 1px solid transparent;
-    transition: all .18s ease;
+    transition: background-color .18s ease, color .18s ease,
+      border-color .18s ease, box-shadow .18s ease, transform .18s ease;
+  }
+  .btn:focus-visible, button:focus-visible,
+  input[type="submit"]:focus-visible, input[type="button"]:focus-visible,
+  a:focus-visible {
+    outline: 3px solid var(--sam-accent);
+    outline-offset: 2px;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .btn, button, input[type="submit"], input[type="button"] {
+      transition: none;
+    }
+    button:hover, .btn:hover,
+    input[type="submit"]:hover, input[type="button"]:hover {
+      transform: none;
+    }
   }
   /* Improve WCAG contrast for legacy bright button colors used inline across routes */
   a[style*="background: #4CAF50"], a[style*="background-color: #4CAF50"],
@@ -1700,9 +1744,17 @@ MODERN_UI_HEAD_INJECTION = """
     .container { margin: 8px auto !important; border-radius: 14px !important; padding: 14px !important; }
     .top-nav { margin: -14px -14px 14px; padding: 12px; border-radius: 14px 14px 0 0; }
     table { font-size: 13px; white-space: nowrap; }
-    .btn, button, input[type="submit"], input[type="button"] {
+    .btn, button:not(.password-toggle),
+    input[type="submit"], input[type="button"] {
       width: 100%;
       margin-top: 6px;
+    }
+    body.sam-login-page .container {
+      padding: 24px !important;
+    }
+    body.sam-login-page .password-toggle {
+      width: 44px;
+      margin-top: 0;
     }
     .actions {
       display: grid !important;
